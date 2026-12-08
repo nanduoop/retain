@@ -930,7 +930,12 @@ function enter() {
   const bars = $('#view').querySelectorAll('.bar i, .ubar i'); if (bars.length) M.animate(bars, { transform: ['scaleX(0)', 'scaleX(1)'] }, { type: 'spring', duration: .8, bounce: 0, delay: .2 });
 }
 function render() {
-  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === S.tab);
+  for (const button of document.querySelectorAll('.top button[data-tab]')) {
+    const current = button.dataset.tab === S.tab;
+    button.classList.toggle('on', current);
+    if (current) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
   document.body.className = 'tab-' + S.tab;
   for (const button of document.querySelectorAll('[data-act="focus"]')) {
     button.textContent = 'Focus mode';
