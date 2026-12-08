@@ -1,0 +1,9 @@
+<resources>
+    <color name="retain_bg">#121712</color>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#d8fa78</item>
+        <item name="android:statusBarColor">#121712</item>
+        <item name="android:navigationBarColor">#121712</item>
+        <item name="android:windowBackground">@color/retain_bg</item>
+    </style>
+</resources>

@@ -1,0 +1,120 @@
+// Shared by the side panel (script tag) and the background worker (importScripts).
+// Everything here is plain functions on `self`, so both contexts can use it.
+(() => {
+  const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/openai';
+  const MUSE = 'https://api.meta.ai/v1';   // Meta Model API (Muse Spark), OpenAI-compatible
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+
+  // Free Gemini keys allow ~15 calls/min, so serialize Gemini calls with a 4.5s gap.
+  // Concurrent calls are allowed for muse, openai, and anthropic.
+  let chain = Promise.resolve(), lastAt = 0;
+  function spaced(settings, fn) {
+    if (settings.provider !== 'gemini') return fn();
+    const gap = 4500;
+    const run = chain.then(async () => {
+      const d = lastAt + gap - Date.now(); if (d > 0) await wait(d);
+      try { return await fn(); } finally { lastAt = Date.now(); }
+    });
+    chain = run.catch(() => {});
+    return run;
+  }
+
+  async function once(s, system, user, maxTokens, signal) {
+    let r, text, finishReason;
+    if (s.provider === 'anthropic') {
+      r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST', signal,
+        headers: { 'content-type': 'application/json', 'x-api-key': s.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+        body: JSON.stringify({ model: s.model, max_tokens: maxTokens || 1500, system, messages: [{ role: 'user', content: user }] })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error('AI error ' + r.status + ': ' + (j.error?.message || 'request failed')); e.status = r.status; throw e; }
+      text = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+    } else {
+      const isMuse = s.provider === 'muse' || /^muse-/i.test(s.model || '');
+      const url = (s.provider === 'gemini' ? GEMINI : s.provider === 'muse' ? MUSE : (s.base || '').replace(/\/+$/, '')) + '/chat/completions';
+      const send = async tokens => {
+        const body = { model: s.model, max_tokens: tokens, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] };
+        if (isMuse) body.reasoning_effort = 'minimal';
+        r = await fetch(url, {
+          method: 'POST', signal,
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.key },
+          body: JSON.stringify(body)
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { const e = new Error('AI error ' + r.status + ': ' + (j.error?.message || (Array.isArray(j) && j[0]?.error?.message) || 'request failed')); e.status = r.status; throw e; }
+        return j;
+      };
+      let tokens = isMuse ? Math.max((maxTokens || 1500) * 3, 1200) : s.provider === 'gemini' ? (maxTokens || 1500) * 3 : (maxTokens || 1500);
+      let j = await send(tokens);
+      text = j.choices?.[0]?.message?.content || '';
+      finishReason = j.choices?.[0]?.finish_reason;
+      if (!text && finishReason === 'length' && !signal?.aborted) {
+        const retryTokens = Math.min(4800, tokens * 2);
+        if (retryTokens > tokens) {
+          j = await send(retryTokens);
+          text = j.choices?.[0]?.message?.content || '';
+          finishReason = j.choices?.[0]?.finish_reason;
+        }
+      }
+    }
+    if (!text) {
+      if (finishReason === 'length') throw new Error('The AI ran out of tokens on reasoning before producing an answer (reasoning token exhaustion).');
+      throw new Error('The AI returned an empty answer.');
+    }
+    return text;
+  }
+
+  // settings: { provider, key, model, base, style }
+  self.rtAI = function (settings, system, user, maxTokens, { signal } = {}) {
+    if (!settings || !settings.key) return Promise.reject(new Error('Add your AI API key in Settings (⚙) first, or use the "my own AI" buttons.'));
+    if (settings.style) system += '\n\nThe learner wrote this about how they like answers. Follow it for every explanation you write: ' + settings.style;
+    return spaced(settings, async () => {
+      try { return await once(settings, system, user, maxTokens, signal); }
+      catch (e) { if (e.status === 429 && !signal?.aborted) { await wait(9000); return once(settings, system, user, maxTokens, signal); } throw e; }   // one retry when rate limited
+    });
+  };
+
+  self.rtParse = function (text) {
+    const a = text.indexOf('{'), b = text.lastIndexOf('}');
+    if (a < 0 || b < a) throw new Error('The AI answer was not in the expected format. Try again.');
+    try { return JSON.parse(text.slice(a, b + 1)); } catch (e) { throw new Error('The AI answer was cut off or malformed. Try again.'); }
+  };
+
+  // ---- YouTube search without any API key: the results page carries its data as JSON ----
+  function extractJSON(html, marker) {
+    const i = html.indexOf(marker); if (i < 0) return null;
+    const s = html.indexOf('{', i); let depth = 0, inStr = false, esc = false;
+    for (let j = s; j < html.length; j++) {
+      const c = html[j];
+      if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; }
+      else if (c === '"') inStr = true;
+      else if (c === '{') depth++;
+      else if (c === '}') { depth--; if (!depth) { try { return JSON.parse(html.slice(s, j + 1)); } catch (e) { return null; } } }
+    }
+    return null;
+  }
+  const secs = t => (t || '').split(':').map(Number).reduce((a, b) => a * 60 + (b || 0), 0);
+  const txt = o => !o ? '' : o.simpleText || (o.runs || []).map(r => r.text).join('');
+  // Returns up to 20 regular videos: { id, title, channel, len (seconds), views, age, snip }
+  self.rtSearch = async function (query, { anonymous = false, signal } = {}) {
+    const r = await fetch('https://www.youtube.com/results?search_query=' + encodeURIComponent(query) + '&sp=EgIQAQ%253D%253D&hl=en', { credentials: anonymous ? 'omit' : 'same-origin', signal });
+    if (!r.ok) throw new Error('YouTube search failed (' + r.status + ')');
+    const html = await r.text(), data = extractJSON(html, 'var ytInitialData = ') || extractJSON(html, 'ytInitialData = ');
+    if (!data) throw new Error('Could not read the YouTube results page.');
+    const out = [], seen = new Set();
+    (function walk(o) {
+      if (!o || typeof o !== 'object') return;
+      if (o.videoRenderer && o.videoRenderer.videoId) {
+        const v = o.videoRenderer;
+        if (!seen.has(v.videoId)) {
+          seen.add(v.videoId);
+          out.push({ id: v.videoId, title: txt(v.title), channel: txt(v.ownerText), len: secs(txt(v.lengthText)), views: txt(v.viewCountText), age: txt(v.publishedTimeText), snip: txt((v.detailedMetadataSnippets || [])[0] && v.detailedMetadataSnippets[0].snippetText) });
+        }
+        return;
+      }
+      for (const k in o) walk(o[k]);
+    })(data);
+    return out.filter(v => v.len > 0);
+  };
+})();

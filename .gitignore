@@ -1,0 +1,11 @@
+.DS_Store
+.env
+.env.*
+*.jks
+*.keystore
+*.pem
+*.p12
+*.apk
+*.aab
+*.idsig
+*.zip
