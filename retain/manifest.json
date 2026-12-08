@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Retain \u2014 tracked learning for YouTube",
-  "version": "0.11.8",
+  "version": "0.11.9",
   "description": "A personal YouTube learning feed with transcript-checked lessons, resume points, and end-of-video recap checklists.",
   "permissions": [
     "storage",

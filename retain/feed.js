@@ -240,8 +240,19 @@ function stackKey(value) {
   return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
 }
 
+const stackGenreAliases = [
+  ['AI automation', /\bai automat(?:ion|ions|e)\b/i],
+  ['Photo editing', /\b(photo edit(?:ing)?|lightroom|capture one)\b/i],
+  ['Filmmaking', /\b(camera (?:angles?|settings?|shots?|lenses?)|michael bay|shot composition)\b/i],
+  ['Creative thinking', /\b(creative ideas|idea generation|brainstorm(?:ing)?)\b/i]
+];
+
+function stackGenre(value) {
+  return stackGenreAliases.find(([, pattern]) => pattern.test(value))?.[0] || rtContext.infer(value);
+}
+
 function lessonStacks(data) {
-  const topics = data.interests.filter(item => item.state !== 'muted').map(({ label }) => ({ label, key: stackKey(label) }))
+  const topics = data.interests.filter(item => item.state !== 'muted').map(({ label, state }) => ({ label, key: stackKey(label), state }))
     .filter(topic => topic.key).sort((a, b) => b.key.length - a.key.length);
   const lessons = new Map();
   for (const video of [...data.resume, ...data.chapters, ...data.saved, ...data.suggestions]) {
@@ -256,10 +267,12 @@ function lessonStacks(data) {
   const groups = new Map();
   for (const { video, kinds } of lessons.values()) {
     const title = ' ' + stackKey(video.title) + ' ';
-    const topic = video.topic || '';
+    const topic = String(video.topic || '').split(/[([]/)[0].trim();
+    const keyFromTopic = stackKey(topic);
+    const explicit = topics.find(item => item.state === 'pinned' && item.key === keyFromTopic);
     const matched = topics.find(item => title.includes(' ' + item.key + ' '));
-    const label = rtContext.infer(topic) || topic || (matched && (rtContext.infer(matched.label) || matched.label)) ||
-      rtContext.infer(video.title) || 'Other lessons';
+    const label = stackGenre(topic) || explicit?.label || stackGenre(video.title) || topic ||
+      (matched && (stackGenre(matched.label) || matched.label)) || 'Other lessons';
     const key = stackKey(label) || 'other lessons';
     const group = groups.get(key) || { key, label, videos: [], kinds: new Set() };
     group.videos.push(kinds.has('saved') ? { ...video, savedToStack: true } : video);
