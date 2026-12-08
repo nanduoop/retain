@@ -177,12 +177,73 @@ function finishWelcome(payload, status) {
   });
 }
 
-function researchView(interests = '') {
+const searchHints = [
+  'What do you want to learn?',
+  'Learn Git and GitHub',
+  'Color grade in DaVinci Resolve',
+  'Build a workflow in n8n'
+];
+let searchHintTimer;
+let searchHintIndex = 0;
+let searchHintLength = searchHints[0].length;
+let searchHintErasing = true;
+
+function refreshSearchHint() {
+  clearTimeout(searchHintTimer);
+  const field = document.querySelector('.minimal-research #lessonResearch');
+  if (!field) return;
+  if (calm() || field.value || document.activeElement === field) {
+    field.placeholder = searchHints[0];
+    return;
+  }
+
+  function tick() {
+    if (!field.isConnected || calm() || field.value || document.activeElement === field) return;
+    let prompt = searchHints[searchHintIndex];
+    searchHintLength += searchHintErasing ? -1 : 1;
+    field.placeholder = prompt.slice(0, searchHintLength) || '▏';
+    let wait = searchHintErasing ? 23 : 47;
+    if (searchHintLength === 0) {
+      searchHintIndex = (searchHintIndex + 1) % searchHints.length;
+      searchHintErasing = false;
+      wait = 260;
+    } else if (searchHintLength === prompt.length) {
+      searchHintErasing = true;
+      wait = 2200;
+    }
+    searchHintTimer = setTimeout(tick, wait);
+  }
+
+  field.placeholder = searchHints[searchHintIndex].slice(0, searchHintLength) || '▏';
+  searchHintTimer = setTimeout(tick, searchHintLength === searchHints[searchHintIndex].length ? 1700 : 60);
+}
+
+let searchGlow;
+function pulseSearch() {
+  const halo = document.querySelector('.minimal-search-halo');
+  if (!halo || !M || calm()) return;
+  searchGlow?.stop();
+  searchGlow = M.animate(halo, {
+    opacity: [0, .85, 0],
+    scale: [.98, 1.02, 1.045],
+    backgroundPosition: ['0% 50%', '52% 50%', '100% 50%']
+  }, { duration: .72, ease: [.22, 1, .36, 1] });
+}
+
+function researchView(minimal = false) {
   const job = F.research;
-  return `<section class="feed-research"><form data-feed-form="research"><label for="lessonResearch">What do you want to learn?</label>
-    <div class="feed-search-field"><input id="lessonResearch" name="query" type="search" maxlength="120" required placeholder="e.g. How to color grade in DaVinci Resolve" value="${esc(F.query)}"><button class="btn pri" type="submit">Search lessons</button></div>
-    </form>${interests}<p class="small feed-search-status" role="status">${!job ? 'Retain looks for videos that teach your topic and checks their transcripts.' : job.pending ? `Searching YouTube and checking transcripts for “${esc(job.query)}”…` : esc(job.error || (job.results.length ? `Checked ${job.checked} ${job.checked === 1 ? 'video' : 'videos'} for “${job.query}”.` : `No transcript-verified lesson found for “${job.query}”. Try a more specific topic.`))}</p></section>
-    ${job?.results?.length ? researchResults(job.results) : ''}`;
+  const field = `<input id="lessonResearch" name="query" type="search" maxlength="120" required placeholder="${searchHints[0]}" value="${esc(F.query)}">`;
+  const search = minimal ? `<section class="minimal-research"><form class="minimal-search" data-feed-form="research" role="search">
+    <label class="visually-hidden" for="lessonResearch">What do you want to learn?</label><span class="minimal-search-halo" aria-hidden="true"></span>
+    ${field}<button class="minimal-search-submit" type="submit" aria-label="Search lessons"><span class="search-icon" aria-hidden="true"></span></button>
+    </form>` :
+    `<section class="feed-research"><form data-feed-form="research"><label for="lessonResearch">What do you want to learn?</label>
+    <div class="feed-search-field">${field}<button class="btn pri" type="submit">Search lessons</button></div></form>`;
+  const status = job ? (job.pending ? `Checking transcripts for “${esc(job.query)}”…` :
+    esc(job.error || (job.results.length ? `Checked ${job.checked} ${job.checked === 1 ? 'video' : 'videos'} for “${job.query}”.` :
+      `No transcript-verified lesson found for “${job.query}”. Try a more specific topic.`))) : '';
+  return search + (status ? `<p class="small feed-search-status" role="status">${status}</p>` : '') + '</section>' +
+    (job?.results?.length ? researchResults(job.results) : '');
 }
 
 async function searchLessons(value) {
@@ -192,6 +253,7 @@ async function searchLessons(value) {
   const job = F.research = { query, pending: true };
   render();
   $('#lessonResearch')?.focus();
+  pulseSearch();
   try {
     const reply = await chrome.runtime.sendMessage({ type: 'research-lesson', query });
     if (reply?.error || !reply?.results) throw new Error(reply?.error || 'Search was interrupted. Try again.');
@@ -241,7 +303,7 @@ function stackKey(value) {
 }
 
 const stackGenreAliases = [
-  ['AI automation', /\bai automat(?:ion|ions|e)\b/i],
+  ['AI automation', /\b(ai automat(?:ion|ions|e)|n8n|zapier|make\.com|workflow automation)\b/i],
   ['Photo editing', /\b(photo edit(?:ing)?|lightroom|capture one)\b/i],
   ['Filmmaking', /\b(camera (?:angles?|settings?|shots?|lenses?)|michael bay|shot composition)\b/i],
   ['Creative thinking', /\b(creative ideas|idea generation|brainstorm(?:ing)?)\b/i]
@@ -271,9 +333,11 @@ function lessonStacks(data) {
     const keyFromTopic = stackKey(topic);
     const explicit = topics.find(item => item.state === 'pinned' && item.key === keyFromTopic);
     const matched = topics.find(item => title.includes(' ' + item.key + ' '));
-    const label = stackGenre(topic) || explicit?.label || stackGenre(video.title) || topic ||
-      (matched && (stackGenre(matched.label) || matched.label)) || 'Other lessons';
-    const key = stackKey(label) || 'other lessons';
+    const classified = video.type === 'suggestion' ? stackGenre(topic) || topic : stackGenre(video.title);
+    const subject = video.track || explicit?.label || classified || stackGenre(topic) ||
+      (matched && (stackGenre(matched.label) || matched.label)) || topic;
+    const key = stackKey(subject) || 'video:' + video.id;
+    const label = subject || video.title;
     const group = groups.get(key) || { key, label, videos: [], kinds: new Set() };
     group.videos.push(kinds.has('saved') ? { ...video, savedToStack: true } : video);
     for (const kind of kinds) group.kinds.add(kind);
@@ -300,14 +364,14 @@ function stackCover(group) {
     <button class="stack-cover" data-act="openStack" data-key="${esc(group.key)}" aria-label="Open ${esc(group.label)}, ${stackCount(group)}">
       <span class="stack-poster"><img src="https://i.ytimg.com/vi/${video.id}/mqdefault.jpg" alt="" loading="lazy">${resume ? `<span class="feed-track"><i style="width:${video.progress || 0}%"></i></span>` : ''}</span>
       <span class="stack-cover-text"><span class="stack-topic"><strong>${esc(group.label)}</strong><span class="small">${stackCount(group)}</span></span>
-        <span class="stack-title">${esc(video.title)}</span></span>
+        ${video.title !== group.label ? `<span class="stack-title">${esc(video.title)}</span>` : ''}</span>
     </button>
     <button class="btn stack-play" data-act="watchFeed" data-id="${video.id}" data-time="${video.time || 0}" data-playlist="${esc(video.playlist)}">${resume ? 'Resume at ' + clock(video.time) : 'Watch lesson'}</button>
   </article>`;
 }
 
 function stackOverview(groups, data) {
-  const filter = stackFilters.find(item => item.id === F.stackFilter) || stackFilters[0];
+  const filter = (!minimalHome && stackFilters.find(item => item.id === F.stackFilter)) || stackFilters[0];
   const visible = groups.filter(group => !filter.kinds || filter.kinds.some(kind => group.kinds.has(kind)));
   const limit = F.stackLimit || (compactPanel ? 6 : 12);
   const filters = `<div class="compact-feed-filters stack-filters" role="group" aria-label="Filter topic stacks">${stackFilters.map(item =>
@@ -316,11 +380,11 @@ function stackOverview(groups, data) {
     ? `<div class="compact-interests"><button class="btn" data-act="feedProfile" aria-expanded="${F.profile}">${F.profile ? 'Close interests' : 'Edit interests'}</button>${F.profile ? interestView(data) : ''}</div>` : '';
   const busy = data.checking || data.searching;
   const empty = busy ? 'Checking transcripts for more lessons…' : filter.empty || 'Search for a topic or save a lesson to start a stack.';
-  return filters + controls +
-    (visible.length ? `<section class="topic-stacks" aria-label="Topic stacks">${visible.slice(0, limit).map(stackCover).join('')}</section>` :
-      `<p class="small compact-empty" role="status">${empty}</p>`) +
-    (visible.length > limit ? '<div><button class="btn" data-act="moreStacks">Show more topics</button></div>' : '') +
-    (!busy && data.more && (filter.id === 'all' || filter.id === 'discover') ? '<div class="feed-bottom"><button class="btn" data-act="expandFeed">Find more lessons</button></div>' : '');
+  return (minimalHome ? '' : filters + controls) +
+    (visible.length ? `<section class="topic-stacks" aria-label="Topic stacks">${(minimalHome ? visible : visible.slice(0, limit)).map(stackCover).join('')}</section>` :
+      minimalHome ? '' : `<p class="small compact-empty" role="status">${empty}</p>`) +
+    (!minimalHome && visible.length > limit ? '<div><button class="btn" data-act="moreStacks">Show more topics</button></div>' : '') +
+    (!minimalHome && !busy && data.more && (filter.id === 'all' || filter.id === 'discover') ? '<div class="feed-bottom"><button class="btn" data-act="expandFeed">Find more lessons</button></div>' : '');
 }
 
 function stackDetail(group) {
@@ -333,7 +397,7 @@ function stackDetail(group) {
 
 function viewCompactFeed() {
   const heading = `<header class="compact-feed-heading"><h1>Learning feed</h1><button class="btn" data-act="compactSearch">${F.compactSearch ? 'Back to feed' : 'Search lessons'}</button></header>`;
-  if (F.compactSearch) return heading + researchView();
+  if (F.compactSearch) return heading + researchView(true);
   const data = F.data;
   if (!data) return heading + `<p class="small" role="status">${esc(F.error || 'Loading lessons…')}</p>`;
   if (data.welcome?.needed) return heading + welcomeView();
@@ -343,17 +407,31 @@ function viewCompactFeed() {
 }
 
 function viewFeed() {
-  if (Q.has('search')) return researchView();
+  if (Q.has('search')) return researchView(true);
   if (compactPanel) return viewCompactFeed();
-  if (!F.data) return researchView() + `<section class="card"><h1 class="title">Your learning feed</h1><p class="small">${esc(F.error || 'Finding your next lessons…')}</p>${F.error ? '<button class="btn" data-act="refreshFeed">Try again</button>' : ''}</section>`;
   const data = F.data;
-  if (data.welcome?.needed) return researchView() + welcomeView();
-  const groups = lessonStacks(data);
+  const groups = data ? lessonStacks(data) : [];
   const selected = groups.find(group => group.key === F.stack);
   if (selected) return stackDetail(selected);
-  return `<header class="feed-heading"><div class="row between"><h1>Your learning feed</h1>
-    <button class="btn" aria-expanded="${F.profile}" data-act="feedProfile">${F.profile ? 'Close interests' : 'Edit interests'}</button></div></header>` +
-    researchView(interestView(data)) + stackOverview(groups, data);
+  if (minimalHome) return researchView(true) + (data && !F.research ? stackOverview(groups, data) : '');
+  if (!data) return researchView();
+  if (data.welcome?.needed) return researchView() + welcomeView();
+  return researchView() + stackOverview(groups, data);
+}
+
+function animateStackOverview() {
+  const covers = [...document.querySelectorAll('.topic-stacks .topic-stack')].slice(0, 12);
+  if (M && !calm() && covers.length) M.animate(covers, { opacity: [0, 1], y: [8, 0], scale: [.985, 1] },
+    { ...SPRING, duration: .38, delay: M.stagger(.027) });
+}
+
+function animateOpenedStack() {
+  const heading = document.querySelector('.stack-detail-heading');
+  const lessons = [...document.querySelectorAll('.stack-lessons .feed-card')].slice(0, 12);
+  if (!M || calm() || !heading || !lessons.length) return;
+  M.animate(heading, { opacity: [0, 1], y: [12, 0] }, { ...SPRING, duration: .32 });
+  M.animate(lessons, { opacity: [0, 1], y: [18, 0], scale: [.98, 1] },
+    { ...SPRING, duration: .43, delay: M.stagger(.04, { startDelay: .05 }) });
 }
 
 function watchFeed({ id, time, playlist }) {
@@ -404,12 +482,14 @@ const feedActions = {
     render();
     window.scrollTo(0, 0);
     $('#stackTitle')?.focus({ preventScroll: true });
+    animateOpenedStack();
   },
   backFromStack: () => {
     const key = F.stack;
     F.stack = '';
     render();
     window.scrollTo(0, F.stackScroll || 0);
+    animateStackOverview();
     [...document.querySelectorAll('[data-act="openStack"]')].find(button => button.dataset.key === key)?.focus({ preventScroll: true });
   },
   copyFeedTranscript,
@@ -446,7 +526,14 @@ const feedActions = {
 };
 
 document.addEventListener('input', e => {
-  if (e.target.id === 'lessonResearch') F.query = e.target.value;
+  if (e.target.id === 'lessonResearch') {
+    F.query = e.target.value;
+    if (minimalHome && !F.query && F.research) {
+      F.research = null;
+      render();
+      animateStackOverview();
+    }
+  }
   if (e.target.id === 'feedTopic') F.draft = e.target.value;
   if (e.target.id === 'starterTopic') F.starterTopic = e.target.value;
   if (e.target.id === 'starterLink') F.starterLink = e.target.value;
@@ -469,3 +556,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (reply?.prompt && S.tab === 'now') feedEntry();
   }).catch(() => {});
 });
+
+document.addEventListener('focusin', event => {
+  if (event.target.matches('.minimal-research #lessonResearch')) {
+    refreshSearchHint();
+    if (!F.restoringSearchFocus) pulseSearch();
+  }
+});
+document.addEventListener('focusout', event => {
+  if (event.target.matches('.minimal-research #lessonResearch')) queueMicrotask(refreshSearchHint);
+});
+document.addEventListener('pointerdown', event => {
+  if (event.target === document.activeElement && event.target.matches('.minimal-research #lessonResearch')) pulseSearch();
+});
+
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', refreshSearchHint);

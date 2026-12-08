@@ -210,24 +210,30 @@
     const id = location.pathname === '/watch' ? pageId() : null;
     const metadata = id && document.querySelector('ytd-watch-metadata');
     const title = metadata && metadata.querySelector('#title');
+    const subscribe = metadata && (metadata.querySelector('#owner #subscribe-button') ||
+      metadata.querySelector('#subscribe-button, ytd-subscribe-button-renderer, yt-subscribe-button-view-model'));
     const host = title?.parentElement || metadata || (id && document.querySelector('#below, #primary-inner'));
-    if (!host || EMBED) { saveBar?.remove(); buttonVideo = null; return; }
+    if (!host || EMBED) {
+      saveBar?.remove();
+      saveButton?.remove();
+      buttonVideo = null;
+      return;
+    }
     if (!saveBar) {
       saveBar = document.createElement('div');
       saveBar.id = 'retain-watch-actions';
-      saveBar.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0;color:var(--yt-spec-text-primary,#777)';
+      saveBar.style.cssText = 'display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--yt-spec-text-primary,#777)';
       const button = label => {
         const el = document.createElement('button');
         el.type = 'button'; el.textContent = label;
-        el.style.cssText = 'font:500 13px Roboto,system-ui,sans-serif;border:1px solid var(--yt-spec-10-percent-layer,#8886);border-radius:20px;padding:8px 12px;background:var(--yt-spec-badge-chip-background,#8882);color:inherit;cursor:pointer';
+        el.style.cssText = 'font:500 13px Roboto,system-ui,sans-serif;border:1px solid var(--yt-spec-10-percent-layer,#8886);border-radius:20px;padding:7px 12px;background:var(--yt-spec-badge-chip-background,#8882);color:inherit;cursor:pointer';
         saveBar.append(el);
         return el;
       };
       saveButton = button('Save for later');
       saveButton.title = 'Save this video and check what it teaches with Retain';
       saveButton.style.fontWeight = '650';
-      saveButton.style.backgroundColor = 'var(--yt-spec-text-primary,#222)';
-      saveButton.style.color = 'var(--yt-spec-base-background,#fff)';
+      saveButton.style.backgroundColor = 'var(--yt-spec-badge-chip-background,#8882)';
       feedButton = button('View saved lessons');
       feedButton.addEventListener('click', () => {
         chrome.runtime.sendMessage({ type: 'open-retain-feed' }).catch(() => {});
@@ -265,6 +271,11 @@
     saveButton.disabled = saved || sending;
     feedButton.hidden = !saved;
     showPanelButton.hidden = !sidebarHidden;
+    if (subscribe && subscribe.nextElementSibling !== saveButton) subscribe.after(saveButton);
+    else if (!subscribe && saveButton.parentElement !== saveBar) saveBar.prepend(saveButton);
+    saveButton.style.marginInlineStart = subscribe ? '8px' : '';
+    saveBar.style.display = !subscribe || saved || sidebarHidden || saveStatus.textContent ? 'inline-flex' : 'none';
+    saveBar.style.margin = '6px 0';
     if (title && title.nextElementSibling !== saveBar) title.after(saveBar);
     else if (!title && saveBar.parentElement !== host) host.prepend(saveBar);
   }

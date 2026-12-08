@@ -13,8 +13,7 @@ yt-chip-cloud-chip-renderer:has(a[href^="/shorts"]) { display: none !important; 
 html { --rt-bg: #f5f2ea; --rt-text: #1c1a16; --rt-sub: #5b574d; --rt-line: #ddd7c8; --rt-accent: #b8431f; }
 html[dark] { --rt-bg: #161512; --rt-text: #efe9dc; --rt-sub: #bdb6a5; --rt-line: #2f2d27; --rt-accent: #e8794e; }
 html.rt-study-home ytd-browse { visibility: hidden !important; }
-#retain-home { position: fixed; z-index: 2020; inset: 56px 0 0 72px; width: calc(100% - 72px); height: calc(100% - 56px); border: 0; background: var(--rt-bg); }
-@media (max-width: 740px) { #retain-home { left: 0; width: 100%; } }
+#retain-home { position: fixed; z-index: 2020; inset: var(--rt-home-top, 56px) 0 0 var(--rt-home-left, 0px); width: calc(100% - var(--rt-home-left, 0px)); height: calc(100% - var(--rt-home-top, 56px)); border: 0; background: var(--rt-bg); }
 #retain-lesson-search { position: fixed; inset: 74px 24px auto auto; margin: 0; width: min(680px, calc(100vw - 48px)); height: min(720px, calc(100dvh - 94px)); padding: 0; border: 1px solid var(--rt-line); border-radius: 20px; background: var(--rt-bg); color: var(--rt-text); box-shadow: 0 18px 70px #0006; overflow: hidden; }
 #retain-lesson-search::backdrop { background: #0007; }
 #retain-lesson-search iframe { width: 100%; height: 100%; display: block; border: 0; }
@@ -148,6 +147,14 @@ html.rt-fs #retain-welcome { display: none; }
       document.body.appendChild(frame);
     } else if (!show && frame) frame.remove();
     root.classList.toggle('rt-study-home', !!show);
+    if (show) {
+      const mini = document.querySelector('ytd-mini-guide-renderer')?.getBoundingClientRect();
+      const page = document.querySelector('ytd-page-manager, #page-manager')?.getBoundingClientRect();
+      const left = Math.max(0, page?.left || 0, mini?.width ? mini.right : 0);
+      const top = document.querySelector('ytd-masthead')?.getBoundingClientRect().bottom || 56;
+      frame.style.setProperty('--rt-home-left', Math.min(Math.round(left), Math.round(innerWidth * .3)) + 'px');
+      frame.style.setProperty('--rt-home-top', Math.max(0, Math.round(top)) + 'px');
+    }
   }
 
   function renderWelcome() {
@@ -259,6 +266,7 @@ html.rt-fs #retain-welcome { display: none; }
   document.addEventListener('DOMContentLoaded', apply);
   document.addEventListener('fullscreenchange', () => document.documentElement.classList.toggle('rt-fs', !!document.fullscreenElement));
   window.addEventListener('yt-navigate-finish', apply);
+  window.addEventListener('resize', () => renderHome(document.documentElement));
   document.addEventListener('ended', e => {
     if (e.target.tagName !== 'VIDEO' || !requested || requested !== watchId()) return;
     finished = true;
