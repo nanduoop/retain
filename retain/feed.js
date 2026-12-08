@@ -1,5 +1,5 @@
 // Panel views for the learning feed and the activity in the current tab.
-const F = { data: null, error: '', timer: null, profile: false, draft: '', starters: [], starterTopic: '', starterLink: '', audio: null, context: null, revision: 0, query: '', research: null };
+const F = { data: null, error: '', timer: null, profile: false, draft: '', stackNames: {}, starters: [], starterTopic: '', starterLink: '', audio: null, context: null, revision: 0, query: '', research: null };
 const visibleFeedState = data => data && JSON.stringify([data.saved, data.resume, data.chapters, data.suggestions, data.interests, data.welcome, data.checking, data.searching, data.more, !!data.pending, !!data.explore.length]);
 const starterTopics = ['AI automation', 'Video editing', 'Photography', 'Web development', 'Design', 'Language learning'];
 
@@ -16,7 +16,7 @@ async function loadFeed(discover = false, expand = false) {
     if (!reply || reply.error) throw new Error(reply?.error || 'The learning feed is unavailable.');
     const changed = visibleFeedState(F.data) !== visibleFeedState(reply);
     F.data = reply; F.error = '';
-    const editing = document.activeElement?.matches('#feedTopic, .feed-welcome input');
+    const editing = document.activeElement?.matches('#feedTopic, #stackName, .feed-welcome input');
     if (changed && ((S.tab === 'feed' && !editing) || (S.tab === 'now' && !S.now && F.context?.kind !== 'audio'))) render();
   } catch (e) { F.error = e.message; if (S.tab === 'feed') render(); }
 }
@@ -27,7 +27,15 @@ function scheduleFeed(discover = false) {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && nativeYouTubeSearch) {
+    if (F.nativeSearchTab == null || Object.hasOwn(changes, 'native-lesson-search:' + F.nativeSearchTab)) refreshNativeSearch();
+    return;
+  }
   if (area !== 'local') return;
+  if (changes.feedStackNames) {
+    F.stackNames = changes.feedStackNames.newValue || {};
+    if (S.tab === 'feed' && !F.renamingStack) render();
+  }
   const interested = changes.savedLessons || changes.learningProfile || changes.plans || changes.plan_active || changes.lib;
   if (interested || changes.feedSearch || changes.feedProof || Object.keys(changes).some(k => /^(w|v|learning):/.test(k))) scheduleFeed(!!interested);
 });
@@ -103,7 +111,7 @@ const savedLessonStatus = {
   error: 'The analysis could not finish.'
 };
 
-function feedCard(v, primary = false) {
+function feedCard(v, primary = false, condensed = false) {
   const details = v.type === 'resume' ? `Resume at ${clock(v.time)} · ${v.progress}% covered` : [v.channel, v.len && dur(v.len)].filter(Boolean).join(' · ');
   const button = (action, label) => `<button class="btn" data-act="${action}" data-id="${v.id}">${label}</button>`;
   const saved = v.type === 'saved' || v.savedToStack;
@@ -122,15 +130,15 @@ function feedCard(v, primary = false) {
   const proof = v.proof ? `<div class="feed-evidence"><p>${esc(v.proof.reason)}</p><div class="row" aria-label="Transcript evidence timestamps">${v.proof.times.map(t => `<button class="btn" data-act="watchFeed" data-id="${v.id}" data-time="${t}" aria-label="Watch evidence at ${clock(t)}">${clock(t)}</button>`).join('')}</div></div>` : '';
   const learning = v.outcomes?.length ? `<div class="feed-evidence"><h3>What you’ll learn</h3><ul>${v.outcomes.map(outcome => `<li>${esc(outcome)}</li>`).join('')}</ul></div>` : '';
   const status = savedLessonStatus[v.status];
-  const featured = primary && Q.has('feed');
+  const featured = primary && Q.has('feed') && !condensed;
   const actionsView = copy || actions ? `<div class="row feed-actions">${copy}${actions}</div>` : '';
   const cardDetails = learning + proof + (status ? `<p class="feed-card-status small">${status}</p>` : '') + actionsView;
-  const extra = compactPanel && cardDetails ? `<details class="compact-card-details"><summary>${copy ? 'Transcript &amp; details' : 'Lesson details'}</summary>${cardDetails}</details>` : cardDetails;
+  const extra = (compactPanel || condensed) && cardDetails ? `<details class="compact-card-details"><summary>${copy ? 'Transcript &amp; details' : 'Lesson details'}</summary>${cardDetails}</details>` : cardDetails;
   const lead = research ? 'Top match' : v.type === 'resume' ? 'Continue watching' : 'Recommended lesson';
   return `<article class="feed-card${primary ? ' feed-primary' : ''}${featured ? ' feed-featured' : ''}">
     <button class="feed-video" data-act="watchFeed" data-id="${v.id}" data-time="${v.time || 0}" data-playlist="${esc(v.playlist)}">
       <span class="feed-thumb"><img src="https://i.ytimg.com/vi/${v.id}/mqdefault.jpg" alt="" loading="${featured ? 'eager' : 'lazy'}">${v.len ? `<span class="feed-duration">${clock(v.len)}</span>` : ''}${v.type === 'resume' ? `<span class="feed-track"><i style="width:${v.progress}%"></i></span>` : ''}</span>
-      <span class="feed-video-text">${primary ? `<span class="feed-feature-label">${lead}</span>` : ''}<strong>${esc(v.title)}</strong>${saved ? '<span class="small">Saved for later</span>' : ''}${details ? `<span class="small">${esc(details)}</span>` : ''}${!compactPanel && (v.topic || v.why) ? `<span class="small feed-why">${esc(v.topic || v.why)}</span>` : ''}${featured ? `<span class="feed-watch-label">${v.type === 'resume' ? 'Resume lesson' : 'Watch lesson'}</span>` : ''}</span>
+      <span class="feed-video-text">${primary ? `<span class="feed-feature-label">${lead}</span>` : ''}<strong>${esc(v.title)}</strong>${saved ? '<span class="small">Saved for later</span>' : ''}${details ? `<span class="small">${esc(details)}</span>` : ''}${!compactPanel && !condensed && (v.topic || v.why) ? `<span class="small feed-why">${esc(v.topic || v.why)}</span>` : ''}${featured ? `<span class="feed-watch-label">${v.type === 'resume' ? 'Resume lesson' : 'Watch lesson'}</span>` : ''}</span>
     </button>${extra}</article>`;
 }
 
@@ -230,6 +238,44 @@ function pulseSearch() {
   }, { duration: .72, ease: [.22, 1, .36, 1] });
 }
 
+let nativeSearchRevision = 0;
+async function refreshNativeSearch() {
+  const revision = ++nativeSearchRevision;
+  try {
+    const reply = await chrome.runtime.sendMessage({ type: 'native-lesson-search', action: 'read' });
+    if (!reply || revision !== nativeSearchRevision) return;
+    F.nativeSearchTab = reply.tabId;
+    const old = F.research;
+    F.research = reply.search;
+    if (S.tab === 'feed' && JSON.stringify(old) !== JSON.stringify(F.research)) {
+      F.stack = '';
+      F.renamingStack = false;
+      render();
+      if (F.research?.results?.length) animateResultCards();
+    }
+  } catch { /* The extension may be reloading. */ }
+}
+
+function researchStatus(job) {
+  if (!job) return '';
+  if (job.pending) return `Checking transcripts for “${esc(job.query)}”…`;
+  return esc(job.error || (job.results?.length ? `Checked ${job.checked} ${job.checked === 1 ? 'video' : 'videos'} for “${job.query}”.` :
+    `No transcript-verified lesson found for “${job.query}”. Try a more specific topic.`));
+}
+
+function nativeResearchView() {
+  const job = F.research;
+  return `<section class="native-search-output" aria-label="Retain AI results">
+    ${minimalHome ? '<button class="btn" data-act="clearNativeSearch">Back to stacks</button>' : ''}
+    <p class="small" role="status">${researchStatus(job) || 'Starting the transcript search…'}</p>
+    ${job?.results?.length ? researchResults(job.results) : ''}</section>`;
+}
+
+function animateResultCards() {
+  const cards = [...document.querySelectorAll('#feed-research .feed-card')];
+  if (M && !calm() && cards.length) M.animate(cards, { opacity: [0, 1], y: [10, 0] }, { ...SPRING, delay: M.stagger(.045) });
+}
+
 function researchView(minimal = false) {
   const job = F.research;
   const field = `<input id="lessonResearch" name="query" type="search" maxlength="120" required placeholder="${searchHints[0]}" value="${esc(F.query)}">`;
@@ -239,9 +285,7 @@ function researchView(minimal = false) {
     </form>` :
     `<section class="feed-research"><form data-feed-form="research"><label for="lessonResearch">What do you want to learn?</label>
     <div class="feed-search-field">${field}<button class="btn pri" type="submit">Search lessons</button></div></form>`;
-  const status = job ? (job.pending ? `Checking transcripts for “${esc(job.query)}”…` :
-    esc(job.error || (job.results.length ? `Checked ${job.checked} ${job.checked === 1 ? 'video' : 'videos'} for “${job.query}”.` :
-      `No transcript-verified lesson found for “${job.query}”. Try a more specific topic.`))) : '';
+  const status = researchStatus(job);
   return search + (status ? `<p class="small feed-search-status" role="status">${status}</p>` : '') + '</section>' +
     (job?.results?.length ? researchResults(job.results) : '');
 }
@@ -264,8 +308,7 @@ async function searchLessons(value) {
     job.pending = false;
     if (F.research === job && S.tab === 'feed') {
       render();
-      const cards = [...document.querySelectorAll('#feed-research .feed-card')];
-      if (M && !calm() && cards.length) M.animate(cards, { opacity: [0, 1], y: [10, 0] }, { ...SPRING, delay: M.stagger(.045) });
+      animateResultCards();
     }
   }
 }
@@ -337,7 +380,7 @@ function lessonStacks(data) {
     const subject = video.track || explicit?.label || classified || stackGenre(topic) ||
       (matched && (stackGenre(matched.label) || matched.label)) || topic;
     const key = stackKey(subject) || 'video:' + video.id;
-    const label = subject || video.title;
+    const label = Object.hasOwn(F.stackNames, key) ? F.stackNames[key] : subject || video.title;
     const group = groups.get(key) || { key, label, videos: [], kinds: new Set() };
     group.videos.push(kinds.has('saved') ? { ...video, savedToStack: true } : video);
     for (const kind of kinds) group.kinds.add(kind);
@@ -381,22 +424,42 @@ function stackOverview(groups, data) {
   const busy = data.checking || data.searching;
   const empty = busy ? 'Checking transcripts for more lessons…' : filter.empty || 'Search for a topic or save a lesson to start a stack.';
   return (minimalHome ? '' : filters + controls) +
-    (visible.length ? `<section class="topic-stacks" aria-label="Topic stacks">${(minimalHome ? visible : visible.slice(0, limit)).map(stackCover).join('')}</section>` :
+    (visible.length ? `<section class="topic-stacks" aria-label="Topic stacks">${visible.slice(0, limit).map(stackCover).join('')}</section>` :
       minimalHome ? '' : `<p class="small compact-empty" role="status">${empty}</p>`) +
-    (!minimalHome && visible.length > limit ? '<div><button class="btn" data-act="moreStacks">Show more topics</button></div>' : '') +
+    (visible.length > limit ? '<div><button class="btn" data-act="moreStacks">Show more topics</button></div>' : '') +
     (!minimalHome && !busy && data.more && (filter.id === 'all' || filter.id === 'discover') ? '<div class="feed-bottom"><button class="btn" data-act="expandFeed">Find more lessons</button></div>' : '');
 }
 
 function stackDetail(group) {
+  const rename = F.renamingStack ? `<form class="stack-rename" data-feed-form="stack-name"><label for="stackName">Stack name</label>
+    <div class="row"><input type="text" id="stackName" name="stackName" maxlength="64" required value="${esc(F.stackNameDraft)}">
+    <button class="btn pri" type="submit">Save name</button><button class="btn" type="button" data-act="cancelStackRename">Cancel</button></div></form>` : '';
   return `<div class="stack-details">
     <button class="btn stack-back" data-act="backFromStack">All topic stacks</button>
-    <header class="stack-detail-heading"><h1 id="stackTitle" tabindex="-1">${esc(group.label)}</h1><p class="small">${stackCount(group)}</p></header>
-    <section class="stack-lessons" aria-labelledby="stackTitle">${group.videos.map((video, index) => feedCard(video, index === 0)).join('')}</section>
+    <header class="stack-detail-heading"><div><h1 id="stackTitle" tabindex="-1">${esc(group.label)}</h1><p class="small">${stackCount(group)}</p></div>
+    ${F.renamingStack ? '' : '<button class="btn" data-act="renameStack">Rename</button>'}</header>${rename}
+    <section class="stack-lessons" aria-labelledby="stackTitle">${group.videos.map((video, index) => feedCard(video, index === 0, true)).join('')}</section>
   </div>`;
 }
 
+async function saveStackName(value) {
+  const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 64) : '';
+  const key = F.stack;
+  if (!name || !key) return;
+  await run('Saving stack name…', async () => {
+    const reply = await chrome.runtime.sendMessage({ type: 'rename-feed-stack', key, name });
+    if (!reply?.names) throw new Error(reply?.error || 'Could not save the stack name.');
+    F.stackNames = reply.names;
+    F.renamingStack = false;
+  });
+  $('#stackTitle')?.focus({ preventScroll: true });
+}
+
 function viewCompactFeed() {
-  const heading = `<header class="compact-feed-heading"><h1>Learning feed</h1><button class="btn" data-act="compactSearch">${F.compactSearch ? 'Back to feed' : 'Search lessons'}</button></header>`;
+  const youtube = Q.has('watch') || F.context?.host === 'youtube.com';
+  const search = youtube && !S.settings.focus_on ? '' :
+    `<button class="btn" data-act="compactSearch">${F.compactSearch ? 'Back to feed' : 'Search lessons'}</button>`;
+  const heading = `<header class="compact-feed-heading"><h1>Learning feed</h1>${search}</header>`;
   if (F.compactSearch) return heading + researchView(true);
   const data = F.data;
   if (!data) return heading + `<p class="small" role="status">${esc(F.error || 'Loading lessons…')}</p>`;
@@ -407,13 +470,15 @@ function viewCompactFeed() {
 }
 
 function viewFeed() {
+  if (nativeYouTubeSearch && (Q.has('search') || F.research)) return nativeResearchView();
   if (Q.has('search')) return researchView(true);
   if (compactPanel) return viewCompactFeed();
   const data = F.data;
   const groups = data ? lessonStacks(data) : [];
   const selected = groups.find(group => group.key === F.stack);
   if (selected) return stackDetail(selected);
-  if (minimalHome) return researchView(true) + (data && !F.research ? stackOverview(groups, data) : '');
+  if (minimalHome) return (nativeYouTubeSearch ? '' : researchView(true)) +
+    (data && !F.research ? stackOverview(groups, data) : '');
   if (!data) return researchView();
   if (data.welcome?.needed) return researchView() + welcomeView();
   return researchView() + stackOverview(groups, data);
@@ -459,15 +524,36 @@ function feedFeedback(payload) {
 
 const feedActions = {
   refreshFeed: () => loadFeed(true),
-  compactSearch: () => {
+  compactSearch: async () => {
     if (Q.has('watch')) {
-      window.parent.postMessage({ type: 'retain-open-lesson-search' }, 'https://www.youtube.com');
+      window.parent.postMessage({ type: 'retain-focus-native-search' }, 'https://www.youtube.com');
+      return;
+    }
+    const tab = await currentPanelTab();
+    if (tab?.id && rtContext.site(tab.url).host === 'youtube.com') {
+      chrome.tabs.sendMessage(tab.id, { type: 'retain-focus-native-search' }, { frameId: 0 }).catch(() => {});
       return;
     }
     F.compactSearch = !F.compactSearch;
     render();
     if (F.compactSearch) $('#lessonResearch')?.focus();
     else $('[data-act="compactSearch"]')?.focus();
+  },
+  clearNativeSearch: () => chrome.runtime.sendMessage({ type: 'native-lesson-search', action: 'clear' }).catch(() => {}),
+  renameStack: () => {
+    const stack = F.data && lessonStacks(F.data).find(group => group.key === F.stack);
+    if (!stack) return;
+    F.renamingStack = true;
+    F.stackNameDraft = stack.label;
+    render();
+    const input = $('#stackName');
+    input?.focus();
+    input?.select();
+  },
+  cancelStackRename: () => {
+    F.renamingStack = false;
+    render();
+    $('[data-act="renameStack"]')?.focus();
   },
   filterStacks: ({ section }) => {
     F.stackFilter = section;
@@ -478,6 +564,7 @@ const feedActions = {
   moreStacks: () => { F.stackLimit = (F.stackLimit || (compactPanel ? 6 : 12)) + 12; render(); },
   openStack: ({ key }) => {
     F.stack = key;
+    F.renamingStack = false;
     F.stackScroll = window.scrollY;
     render();
     window.scrollTo(0, 0);
@@ -487,6 +574,7 @@ const feedActions = {
   backFromStack: () => {
     const key = F.stack;
     F.stack = '';
+    F.renamingStack = false;
     render();
     window.scrollTo(0, F.stackScroll || 0);
     animateStackOverview();
@@ -534,6 +622,7 @@ document.addEventListener('input', e => {
       animateStackOverview();
     }
   }
+  if (e.target.id === 'stackName') F.stackNameDraft = e.target.value;
   if (e.target.id === 'feedTopic') F.draft = e.target.value;
   if (e.target.id === 'starterTopic') F.starterTopic = e.target.value;
   if (e.target.id === 'starterLink') F.starterLink = e.target.value;
@@ -542,6 +631,7 @@ document.addEventListener('submit', e => {
   const kind = e.target.dataset.feedForm;
   if (!kind) return;
   e.preventDefault();
+  if (kind === 'stack-name') { saveStackName(new FormData(e.target).get('stackName')); return; }
   if (kind === 'research') { searchLessons(new FormData(e.target).get('query')); return; }
   if (kind === 'topics') finishWelcome({ action: 'start', topics: [...F.starters, F.starterTopic.trim()].filter(Boolean) }, 'Starting your learning feed…');
   else finishWelcome({ action: 'starter-lesson', id: starterVideoID(F.starterLink) }, 'Adding your lesson to the check queue…');
@@ -551,6 +641,11 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('DOMContentLoaded', () => {
+  if (nativeYouTubeSearch) refreshNativeSearch();
+  get('feedStackNames').then(data => {
+    F.stackNames = data.feedStackNames || {};
+    if (S.tab === 'feed' && F.data && !F.renamingStack) render();
+  }).catch(() => {});
   if (Q.has('embed')) return;
   chrome.runtime.sendMessage({ type: 'learning-feed', action: 'welcome' }).then(reply => {
     if (reply?.prompt && S.tab === 'now') feedEntry();

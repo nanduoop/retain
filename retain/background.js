@@ -218,6 +218,18 @@ chrome.runtime.onMessage.addListener((m, _s, send) => {
     chrome.tabs.create({ url: chrome.runtime.getURL('panel.html') + '?feed=1' }).then(() => send({ ok: true }), e => send({ error: e.message }));
     return true;
   }
+  if (m.type === 'rename-feed-stack' && _s.url?.startsWith(chrome.runtime.getURL('panel.html'))) {
+    renameFeedStack(m.key, m.name).then(send, e => send({ error: e.message }));
+    return true;
+  }
+  if (m.type === 'native-lesson-search' && Number.isInteger(_s.tab?.id)) {
+    const youtube = _s.frameId === 0 && _s.url?.startsWith('https://www.youtube.com/');
+    const panel = _s.url?.startsWith(chrome.runtime.getURL('panel.html')) && new URL(_s.url).searchParams.has('embed');
+    if ((youtube && ['start', 'clear'].includes(m.action)) || (panel && ['read', 'clear'].includes(m.action))) {
+      withAlive(() => nativeLessonSearch(m, _s.tab.id)).then(send, e => send({ error: e.message }));
+      return true;
+    }
+  }
   if (m.type === 'research-lesson' && _s.url?.startsWith(chrome.runtime.getURL(''))) {
     withAlive(() => researchLesson(m.query)).then(send, e => send({ error: e.message }));
     return true;

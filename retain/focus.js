@@ -14,7 +14,7 @@ html { --rt-bg: #f5f2ea; --rt-text: #1c1a16; --rt-sub: #5b574d; --rt-line: #ddd7
 html[dark] { --rt-bg: #161512; --rt-text: #efe9dc; --rt-sub: #bdb6a5; --rt-line: #2f2d27; --rt-accent: #e8794e; }
 html.rt-study-home ytd-browse { visibility: hidden !important; }
 #retain-home { position: fixed; z-index: 2020; inset: var(--rt-home-top, 56px) 0 0 var(--rt-home-left, 0px); width: calc(100% - var(--rt-home-left, 0px)); height: calc(100% - var(--rt-home-top, 56px)); border: 0; background: var(--rt-bg); }
-#retain-lesson-search { position: fixed; inset: 74px 24px auto auto; margin: 0; width: min(680px, calc(100vw - 48px)); height: min(720px, calc(100dvh - 94px)); padding: 0; border: 1px solid var(--rt-line); border-radius: 20px; background: var(--rt-bg); color: var(--rt-text); box-shadow: 0 18px 70px #0006; overflow: hidden; }
+#retain-lesson-search { position: fixed; z-index: 2035; inset: 74px 24px auto auto; margin: 0; width: min(680px, calc(100vw - 48px)); height: min(720px, calc(100dvh - 94px)); padding: 0; border: 1px solid var(--rt-line); border-radius: 20px; background: var(--rt-bg); color: var(--rt-text); box-shadow: 0 18px 70px #0006; overflow: hidden; }
 #retain-lesson-search::backdrop { background: #0007; }
 #retain-lesson-search iframe { width: 100%; height: 100%; display: block; border: 0; }
 #retain-close-search { position: absolute; z-index: 1; top: 14px; right: 16px; background: var(--rt-bg); color: var(--rt-text); border: 1px solid var(--rt-line); border-radius: 999px; padding: 6px 12px; font: 500 13px system-ui, sans-serif; cursor: pointer; }
@@ -26,7 +26,7 @@ html.rt-study-home { overflow: hidden; }
 #retain-next a:hover strong { color: var(--rt-accent); text-decoration: underline; }
 #retain-next small { display: block; margin-top: 3px; color: var(--rt-sub); }
 #retain-next .rt-ready { display: block; margin-top: 10px; color: var(--rt-accent); }
-#retain-search-btn, #retain-focus-btn { display: inline-flex; align-items: center; min-height: 36px; padding: 0 13px; margin-right: 8px; border: 1px solid var(--rt-line); border-radius: 18px; cursor: pointer; white-space: nowrap; font: 500 13px system-ui, sans-serif; color: var(--rt-text); background: var(--rt-bg); }
+#retain-focus-btn { display: inline-flex; align-items: center; min-height: 36px; padding: 0 13px; margin-right: 8px; border: 1px solid var(--rt-line); border-radius: 18px; cursor: pointer; white-space: nowrap; font: 500 13px system-ui, sans-serif; color: var(--rt-text); background: var(--rt-bg); }
 #retain-focus-btn[aria-pressed="true"] { border-color: var(--rt-accent); }
 #retain-focus-btn.rt-floating { position: fixed; z-index: 2147483000; bottom: 16px; left: 16px; }
 html.rt-fs #retain-focus-btn.rt-floating { display: none; }
@@ -36,10 +36,33 @@ html.rt-fs #retain-focus-btn.rt-floating { display: none; }
 #retain-welcome button { font: 600 13px system-ui, sans-serif; padding: 8px 11px; border-radius: 18px; border: 1px solid var(--rt-line); background: var(--rt-bg); color: var(--rt-text); cursor: pointer; }
 #retain-welcome button:first-child { background: var(--rt-text); color: var(--rt-bg); }
 #retain-welcome button + button { margin-left: 4px; }
-@media (max-width: 800px) {
-  #retain-search-btn { max-width: 128px; white-space: normal; line-height: 1.08; }
-}
 html.rt-fs #retain-welcome { display: none; }
+#retain-ai-search { display: inline-grid; place-items: center; flex: 0 0 42px; width: 42px; height: 40px; margin-inline-start: 6px; padding: 0; border: 1px solid var(--yt-spec-10-percent-layer, var(--rt-line)); border-radius: 999px; background: var(--yt-spec-badge-chip-background, var(--rt-bg)); color: var(--yt-spec-text-primary, var(--rt-text)); cursor: pointer; }
+#retain-ai-search:hover { background: var(--yt-spec-button-chip-background-hover, var(--rt-line)); }
+#retain-ai-search:focus-visible { outline: 2px solid #5d95ff; outline-offset: 2px; }
+#retain-ai-search svg { width: 20px; height: 20px; overflow: visible; }
+.retain-native-search { position: relative; }
+.retain-native-search.retain-ai-search-busy::after {
+  content: ''; pointer-events: none; position: absolute; inset: -2px; padding: 2px;
+  border-radius: 999px; opacity: .9;
+  background: linear-gradient(106deg, transparent 12%, #5b91ff 35%, #e8ecff 48%, #ffbd60 62%, transparent 82%);
+  background-size: 300% 100%;
+  background-position: 0 50%;
+  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
+#retain-focus-transition { position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; overflow: hidden; }
+.rt-focus-sweep { position: absolute; inset: -12%; opacity: 0; background: linear-gradient(112deg, transparent 26%, #438aff45 42%, #bdc8ff34 48%, #ffbc6742 55%, transparent 71%); animation: retain-focus-sweep 650ms cubic-bezier(.26,.7,.25,1) both; }
+.rt-focus-indicator { position: absolute; inset: 50% auto auto 50%; display: flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 999px; border: 1px solid #ffffff30; background: #181923ec; color: #fff; font: 580 13px system-ui, sans-serif; white-space: nowrap; animation: retain-focus-indicator 650ms ease-out both; }
+.rt-focus-indicator::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: linear-gradient(115deg, #5b91ff, #ffbd60); }
+@media (prefers-reduced-motion: no-preference) {
+  .retain-native-search.retain-ai-search-busy::after { animation: retain-search-sweep 1.3s linear infinite; }
+  #retain-ai-search[aria-busy="true"] svg { animation: retain-search-icon 1.3s ease-in-out infinite; }
+}
+@keyframes retain-search-sweep { to { background-position: 100% 50%; } }
+@keyframes retain-search-icon { 0%, 100% { color: #669aff; transform: scale(.96); } 52% { color: #ffbd60; transform: scale(1.12); } }
+@keyframes retain-focus-sweep { 0% { opacity: 0; transform: translateX(-45%); } 24% { opacity: 1; } 68% { opacity: .85; } 100% { opacity: 0; transform: translateX(45%); } }
+@keyframes retain-focus-indicator { 0% { opacity: 0; transform: translate(-50%, -44%) scale(.94); } 26%, 66% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -54%) scale(.98); } }
 `;
   const style = document.createElement('style');
   style.id = 'retain-focus-css';
@@ -54,6 +77,134 @@ html.rt-fs #retain-welcome { display: none; }
   let searchPage;
   const watchId = () => location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null;
 
+  let searchHost, searchInput, aiButton;
+  let activeSearch = null;
+  let hintTimer;
+  let hintState;
+  const hintPrompts = ['What do you want to learn?', 'Learn Git and GitHub', 'Color grade in DaVinci Resolve'];
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const sendNative = (action, query) => chrome.runtime.sendMessage({ type: 'native-lesson-search', action, query });
+
+  function showFocusTransition(enabled) {
+    if (!document.body || reducedMotion.matches) return;
+    document.getElementById('retain-focus-transition')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'retain-focus-transition';
+    overlay.setAttribute('aria-hidden', 'true');
+    const sweep = document.createElement('span');
+    sweep.className = 'rt-focus-sweep';
+    const indicator = document.createElement('span');
+    indicator.className = 'rt-focus-indicator';
+    indicator.textContent = enabled ? 'Focus mode on' : 'Focus mode off';
+    overlay.append(sweep, indicator);
+    document.body.append(overlay);
+    setTimeout(() => overlay.remove(), 690);
+  }
+
+  function nativeHint(input) {
+    if (hintState?.input === input) return;
+    clearTimeout(hintTimer);
+    if (hintState) {
+      const { input: old, original, added } = hintState;
+      if (old.getAttribute('placeholder') === added) {
+        if (original == null) old.removeAttribute('placeholder');
+        else old.setAttribute('placeholder', original);
+      }
+    }
+    hintState = input ? { input, original: input.getAttribute('placeholder'), added: undefined } : null;
+    if (!input) return;
+    let index = 0, length = hintPrompts[0].length, backwards = true;
+    const paint = value => {
+      if (!hintState || hintState.input !== input || input.getAttribute('placeholder') === value) return;
+      if (value == null) input.removeAttribute('placeholder');
+      else input.setAttribute('placeholder', value);
+      hintState.added = value;
+    };
+    const next = () => {
+      if (!input.isConnected || hintState?.input !== input || !chrome.runtime.id) return;
+      if (input.value || document.activeElement === input || reducedMotion.matches) {
+        paint(hintState.original);
+        hintTimer = setTimeout(next, 300);
+        return;
+      }
+      const prompt = hintPrompts[index];
+      length += backwards ? -1 : 1;
+      paint(prompt.slice(0, length) || '▏');
+      let wait = backwards ? 25 : 48;
+      if (length === 0) {
+        index = (index + 1) % hintPrompts.length;
+        backwards = false;
+        wait = 180;
+      } else if (length === prompt.length) {
+        backwards = true;
+        wait = 1800;
+      }
+      hintTimer = setTimeout(next, wait);
+    };
+    if (!input.value && document.activeElement !== input && !reducedMotion.matches) paint(hintPrompts[0]);
+    hintTimer = setTimeout(next, 1700);
+  }
+
+  function setSearchBusy(busy) {
+    searchHost?.classList.toggle('retain-ai-search-busy', busy);
+    if (aiButton && aiButton.getAttribute('aria-busy') !== String(busy)) aiButton.setAttribute('aria-busy', String(busy));
+  }
+
+  function finishSearch() {
+    activeSearch = null;
+    setSearchBusy(false);
+  }
+
+  async function submitNativeSearch(event) {
+    if (!event.isTrusted) return;
+    event.stopPropagation();
+    const query = searchInput?.value.trim().slice(0, 120);
+    if (!query) { searchInput?.focus(); return; }
+    if (activeSearch?.query === query) return;
+    const request = { query };
+    activeSearch = request;
+    searchPage = location.href;
+    setSearchBusy(true);
+    try {
+      const response = sendNative('start', query);
+      if (!document.getElementById('retain-home')) openLessonSearch(event.currentTarget);
+      await response;
+    } catch { /* Reloads can invalidate the extension while the search is running. */ }
+    finally { if (activeSearch === request) finishSearch(); }
+  }
+
+  function renderNativeSearch() {
+    const field = settings.focus_on && document.querySelector(
+      'ytd-masthead input.ytSearchboxComponentInput, ytd-masthead input#search, ytd-masthead input[name="search_query"], ytd-masthead input[role="combobox"]');
+    const host = field && (field.closest('yt-searchbox, ytd-searchbox') || field.closest('form'));
+    const normal = host && host.querySelector(
+      'button.ytSearchboxComponentSearchButton, #search-icon-legacy, button[type="submit"], button[aria-label="Search"]');
+    if (searchInput !== field) {
+      searchInput = field || null;
+      nativeHint(searchInput);
+    }
+    if (searchHost !== host) {
+      searchHost?.classList.remove('retain-native-search', 'retain-ai-search-busy');
+      searchHost = host || null;
+    }
+    if (!normal) {
+      aiButton?.remove();
+      return;
+    }
+    if (!aiButton) {
+      aiButton = document.createElement('button');
+      aiButton.id = 'retain-ai-search';
+      aiButton.type = 'button';
+      aiButton.setAttribute('aria-label', 'Retain AI search');
+      aiButton.title = 'Retain AI search';
+      aiButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9.5" cy="10.5" r="5.25" stroke="currentColor" stroke-width="1.6"/><path d="m13.5 14.5 5 5M18 2.5v6m-3-3h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      aiButton.addEventListener('click', submitNativeSearch);
+    }
+    if (normal.nextElementSibling !== aiButton) normal.after(aiButton);
+    searchHost.classList.add('retain-native-search');
+    setSearchBusy(Boolean(activeSearch));
+  }
+
   function renderSwitch(root) {
     const slot = document.querySelector('ytd-masthead #end');
     if (!slot && !document.body) return;
@@ -66,20 +217,11 @@ html.rt-fs #retain-welcome { display: none; }
         e.stopPropagation();
         const data = await chrome.storage.local.get('settings');
         settings = { ...data.settings, focus_on: !data.settings?.focus_on };
+        showFocusTransition(settings.focus_on);
         await chrome.storage.local.set({ settings });
         apply();
       });
     }
-    let search = document.getElementById('retain-search-btn');
-    if (slot && !search) {
-      search = document.createElement('button');
-      search.id = 'retain-search-btn';
-      search.type = 'button';
-      search.textContent = 'What do you want to learn?';
-      search.setAttribute('aria-haspopup', 'dialog');
-      search.addEventListener('click', () => openLessonSearch(search));
-    }
-    if (slot && search && search.parentElement !== slot) slot.prepend(search);
     const parent = slot || document.body || root;
     if (button.parentElement !== parent) parent.prepend(button);
     button.classList.toggle('rt-floating', !slot);
@@ -90,51 +232,55 @@ html.rt-fs #retain-welcome { display: none; }
     if (button.title !== tooltip) button.title = tooltip;
   }
 
-  function focusLessonSearch(frame) {
-    frame.contentWindow?.focus();
-    frame.contentWindow?.postMessage({ type: 'retain-focus-lesson-search' }, extensionOrigin);
-  }
-
   function openLessonSearch(trigger) {
-    const home = document.getElementById('retain-home');
-    if (home) {
-      focusLessonSearch(home);
-      return;
-    }
     if (!lessonDialog) {
       lessonDialog = document.createElement('dialog');
       lessonDialog.id = 'retain-lesson-search';
-      lessonDialog.setAttribute('aria-label', 'Search for a lesson');
+      lessonDialog.setAttribute('aria-label', 'Retain AI search results');
       const close = document.createElement('button');
       close.id = 'retain-close-search';
       close.type = 'button';
       close.textContent = 'Close';
       close.addEventListener('click', () => lessonDialog.close());
       lessonFrame = document.createElement('iframe');
-      lessonFrame.title = 'Retain lesson search';
+      lessonFrame.title = 'Retain AI search results';
       lessonFrame.allow = 'clipboard-write';
-      lessonFrame.addEventListener('load', () => { if (lessonDialog.open) focusLessonSearch(lessonFrame); });
       lessonDialog.append(close, lessonFrame);
-      lessonDialog.addEventListener('click', event => {
-        if (event.target === lessonDialog) lessonDialog.close();
+      lessonDialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape') lessonDialog.close();
       });
       lessonDialog.addEventListener('close', () => searchTrigger?.focus({ preventScroll: true }));
       document.body.appendChild(lessonDialog);
     }
     searchTrigger = trigger;
-    searchPage = location.href;
     const theme = document.documentElement.hasAttribute('dark') ? 'dark' : 'light';
     const src = chrome.runtime.getURL('panel.html') + '?embed=1&feed=1&search=1&theme=' + theme;
-    lessonDialog.showModal();
-    if (lessonFrame.src === src) focusLessonSearch(lessonFrame);
-    else lessonFrame.src = src;
+    if (lessonFrame.src !== src) lessonFrame.src = src;
+    if (!lessonDialog.open) lessonDialog.show();
   }
 
   window.addEventListener('message', event => {
     if (event.origin !== extensionOrigin) return;
     if (event.source === lessonFrame?.contentWindow && event.data?.type === 'retain-close-lesson-search' && lessonDialog.open) lessonDialog.close();
     const watchFrame = document.getElementById('retain-frame');
-    if (event.source === watchFrame?.contentWindow && event.data?.type === 'retain-open-lesson-search') openLessonSearch(watchFrame);
+    if (event.source === watchFrame?.contentWindow && event.data?.type === 'retain-focus-native-search') searchInput?.focus();
+  });
+
+  document.addEventListener('input', event => {
+    if (event.isTrusted && event.target === searchInput && !searchInput.value &&
+        document.getElementById('retain-home')) {
+      finishSearch();
+      sendNative('clear').catch(() => {});
+    }
+  });
+
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (sender.id !== chrome.runtime.id) return;
+    if (message.type === 'retain-show-focus-transition') showFocusTransition(message.enabled === true);
+    if (message.type === 'retain-focus-native-search' && searchInput) {
+      searchInput.focus();
+      respond({ ok: true });
+    }
   });
 
   function renderHome(root) {
@@ -235,7 +381,12 @@ html.rt-fs #retain-welcome { display: none; }
     const styleText = FEED_CSS + (settings.no_shorts !== false ? SHORTS_CSS : '');
     if (style.textContent !== styleText) style.textContent = styleText;
     if (!style.isConnected) root.appendChild(style);
-    if (lessonDialog?.open && location.href !== searchPage) lessonDialog.close();
+    if (!settings.focus_on || (searchPage && location.href !== searchPage)) {
+      if (lessonDialog?.open) lessonDialog.close();
+      if (activeSearch) finishSearch();
+      if (searchPage) sendNative('clear').catch(() => {});
+      searchPage = '';
+    }
     const path = location.pathname;
     if (settings.no_shorts !== false) {
       const short = /^\/shorts\/([\w-]{11})/.exec(path);
@@ -245,6 +396,7 @@ html.rt-fs #retain-welcome { display: none; }
       });
     }
     renderSwitch(root);
+    renderNativeSearch();
     renderHome(root);
     renderWelcome();
     const id = watchId();
