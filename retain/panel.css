@@ -253,7 +253,6 @@ ol.outline { gap: 4px; } ol.outline button { padding: 8px 6px; font-size: 14px; 
 .left { padding-bottom: 0; }
 nav { flex: 1 1 100%; margin-left: 0; gap: 4px; padding: 4px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); }
 nav button, nav button.on { flex: 1; padding: 8px 6px; border-radius: 999px; font-size: 13px; text-align: center; color: var(--text2); transition: background .15s, color .15s; }
-nav button[data-tab="settings"], nav button.on[data-tab="settings"] { flex: 0 0 40px; font-size: 15px; padding: 7px 0; }
 nav button:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 nav button.on, nav button.on:hover { background: var(--text); color: var(--bg); font-weight: 600; }
 nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -261,7 +260,6 @@ nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px
 @media (max-width: 345px) {
   #tabs { gap: 2px; }
   #tabs button { padding-inline: 4px; font-size: 12px; }
-  #tabs button[data-tab="settings"] { flex-basis: 30px; }
 }
 
 .note-actions, .note-editor { margin-top: 14px; }
@@ -279,9 +277,8 @@ nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px
 
 #tabs button { min-width: 0; }
 @media (max-width: 380px) {
-  #tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) 27px; gap: 1px; }
+  #tabs { gap: 2px; }
   #tabs button, #tabs button.on { padding-inline: 0; font-size: 11.5px; }
-  #tabs button[data-tab="settings"] { font-size: 14px; }
 }
 .activity-context { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 10px; padding: 7px 16px; background: var(--track); color: var(--text2); font-size: 11.5px; overflow-wrap: anywhere; }
 .activity-audio { color: var(--accent); }
@@ -476,38 +473,54 @@ nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px
   .wide-feed .feed-featured .feed-video, .search-feed #feed-research .feed-featured .feed-video { grid-template-columns: 1fr; gap: 9px; }
 }
 
-#compactNav { display: none; }
+.panel-actions { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+.panel-actions .btn { font-size: 14px; min-height: 42px; padding: 7px 12px; white-space: nowrap; }
+.panel-settings.on { background: var(--track); color: var(--text); border-color: var(--line); font-weight: 650; }
+#compactNav, #closeRetainPanel[hidden] { display: none; }
 .compact-panel body { min-width: 0; }
 .compact-panel .top, .compact-panel body.tab-stats .top {
-  padding: 7px 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: nowrap;
-  gap: 5px;
+  padding: 8px 12px;
+  gap: 6px 10px;
 }
-.compact-panel .top .left, .compact-panel #ink,
+.compact-panel .top .focusb, .compact-panel #ink,
 .compact-panel #tabs > button:is([data-tab="review"],[data-tab="tutor"],[data-tab="stats"]) { display: none; }
-.compact-panel #tabs { display: flex; flex: 0 1 auto; align-items: center; margin: 0; padding: 0; gap: 0; background: transparent; }
-.compact-panel #tabs button, .compact-panel #compactNav summary {
-  min-height: 30px;
-  padding: 4px clamp(4px, 1.25vw, 9px);
-  font-size: 12px;
-  border-radius: 6px;
+.compact-panel #tabs {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  gap: 4px;
+  background: transparent;
 }
-.compact-panel #tabs button[data-tab="settings"] { flex: 0 1 auto; padding-inline: 6px; font-size: 14px; }
+.compact-panel #tabs button, .compact-panel #compactNav summary {
+  min-height: 42px;
+  padding: 7px 8px;
+  font-size: 14px;
+  border-radius: 8px;
+}
 .compact-panel #tabs button.on { color: var(--text); background: var(--track); }
-.compact-panel #compactNav { display: block; position: relative; }
-.compact-panel #compactNav summary { display: grid; align-items: center; cursor: pointer; color: var(--text2); }
-.compact-panel #compactNav[open] summary { background: var(--track); }
-.compact-panel #compactNav > div { position: absolute; top: calc(100% + 6px); left: 0; padding: 4px; min-width: 105px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0002; }
-.compact-panel #compactNav [data-act="tab"] { display: block; width: 100%; text-align: left; }
-#closeRetainPanel { flex: none; padding: 4px 7px; white-space: nowrap; font-size: 11.5px; }
-#closeRetainPanel[hidden] { display: none; }
+.compact-panel #compactNav { display: block; position: relative; min-width: 0; }
+.compact-panel #compactNav summary { display: grid; place-items: center; cursor: pointer; color: var(--text2); }
+.compact-panel #compactNav summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.compact-panel #compactNav[open] summary, .compact-panel #compactNav summary:hover { background: var(--track); color: var(--text); }
+.compact-panel #compactNav > div { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; padding: 4px; min-width: 136px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0002; }
+.compact-panel #compactNav button { display: block; width: 100%; text-align: start; }
+.compact-panel :is(#view, #releasePrompt) .btn:not(.x),
+.compact-panel .compact-feed-filters button, .compact-panel .seg button {
+  min-height: 42px;
+  padding: 7px 10px;
+  font-size: 14px;
+}
+.compact-panel .seg { flex-wrap: wrap; border-radius: 12px; }
+.compact-panel .seg button { flex: 1 0 auto; border-radius: 8px; }
 .compact-panel .tab-feed #tabActivity { display: none; }
 .compact-panel .tab-feed #view { padding: 14px 13px 24px; gap: 8px; }
 .compact-feed-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
 .compact-feed-heading h1 { font: 680 17px/1.2 system-ui, sans-serif; margin: 0; }
-.compact-feed-heading .btn, .compact-interests .btn { font-size: 12px; padding: 4px 8px; }
 .compact-feed-filters { display: flex; flex-wrap: wrap; gap: 4px 12px; border-bottom: 1px solid var(--line); }
 .compact-feed-filters button { margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 4px 3px 7px; color: var(--text2); font-size: 12px; cursor: pointer; }
 .compact-feed-filters button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); font-weight: 650; }
@@ -552,7 +565,7 @@ nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px
 .compact-panel .stack-topic { justify-content: start; }
 .compact-panel .stack-topic strong { font-size: 13px; }
 .compact-panel .stack-topic .small, .compact-panel .stack-title { font-size: 11.5px; }
-.compact-panel .stack-play { margin-left: calc(31% + 8px); padding: 3px 8px; font-size: 11.5px; }
+.compact-panel .stack-play { margin-left: calc(31% + 8px); }
 .compact-panel .stack-details { padding-top: 2px; }
 
 /* A single search control over a full-width YouTube-style grid. */
