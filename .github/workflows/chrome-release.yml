@@ -6,6 +6,7 @@ on:
     paths:
       - 'retain/**'
       - '.github/workflows/chrome-release.yml'
+      - '.github/scripts/chrome-update.py'
   workflow_dispatch:
 
 permissions:
@@ -48,5 +49,7 @@ jobs:
           git archive --format=zip --output="$artifact" HEAD:retain
           unzip -tq "$artifact"
           test "$(unzip -p "$artifact" manifest.json | jq -r .version)" = "$version"
-          gh release create "$tag" "$artifact" --target "$GITHUB_SHA" \
+          update="$RUNNER_TEMP/Retain-$version-update.json"
+          python3 .github/scripts/chrome-update.py "$artifact" "$update"
+          gh release create "$tag" "$artifact" "$update" --target "$GITHUB_SHA" \
             --title "Retain for Chrome $version" --generate-notes --latest

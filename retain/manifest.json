@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Retain \u2014 tracked learning for YouTube",
-  "version": "0.11.5",
+  "version": "0.11.6",
   "description": "A personal YouTube learning feed with transcript-checked lessons, resume points, and end-of-video recap checklists.",
   "permissions": [
     "storage",
@@ -18,7 +18,10 @@
     "https://api.openai.com/*",
     "https://generativelanguage.googleapis.com/*",
     "https://openrouter.ai/*",
-    "https://api.meta.ai/*"
+    "https://api.meta.ai/*",
+    "https://api.github.com/*",
+    "https://github.com/nanduoop/retain/releases/*",
+    "https://release-assets.githubusercontent.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -120,8 +123,5 @@
         "https://hackertube.org/*"
       ]
     }
-  ],
-  "optional_host_permissions": [
-    "https://api.github.com/*"
   ]
 }

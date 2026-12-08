@@ -1,7 +1,7 @@
 // Background worker: opens the side panel, and does the AI work that content scripts ask for
 // (is this video learning? what is a plain title for it?). Content scripts cannot call the AI
 // APIs themselves because pages enforce CORS on them, so they message this worker.
-importScripts('update-check.js', 'ai.js', 'context.js', 'feed-verification.js', 'learning-feed.js', 'saved-lessons.js', 'recap-worker.js');
+importScripts('update-install.js', 'update-check.js', 'ai.js', 'context.js', 'feed-verification.js', 'learning-feed.js', 'saved-lessons.js', 'recap-worker.js');
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
@@ -207,7 +207,7 @@ function noteText(m) {
 
 chrome.runtime.onMessage.addListener((m, _s, send) => {
   if (m.type === 'chrome-updates' && _s.url?.startsWith(chrome.runtime.getURL('panel.html'))) {
-    handleChromeUpdates(m).then(send, e => send({ error: e.message }));
+    withAlive(() => handleChromeUpdates(m)).then(send, e => send({ error: e.message }));
     return true;
   }
   if (m.type === 'roast-interests') {
