@@ -45,7 +45,7 @@ html.rt-fs #retain-welcome { display: none; }
   const style = document.createElement('style');
   style.id = 'retain-focus-css';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let settings = {}, requested = '', next = null, loading = false, finished = false;
+  let settings = {}, sidebarHidden = false, requested = '', next = null, loading = false, finished = false;
   let sequence = 0, lastLayout = '', mountedChapter = null;
   let welcomePrompt = false, welcomeRequest = 0;
   const extensionOrigin = 'chrome-extension://' + chrome.runtime.id;
@@ -86,8 +86,9 @@ html.rt-fs #retain-welcome { display: none; }
     button.classList.toggle('rt-floating', !slot);
     const pressed = String(!!settings.focus_on);
     if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
-    const label = settings.focus_on ? (location.pathname === '/' ? 'YouTube Home' : 'Learning feed on') : 'Learning feed';
-    if (button.textContent !== label) button.textContent = label;
+    if (button.textContent !== 'Focus mode') button.textContent = 'Focus mode';
+    const tooltip = settings.focus_on ? 'Turn off Focus mode' : 'Turn on Focus mode and use the Retain learning feed';
+    if (button.title !== tooltip) button.title = tooltip;
   }
 
   function focusLessonSearch(frame) {
@@ -131,8 +132,10 @@ html.rt-fs #retain-welcome { display: none; }
   }
 
   window.addEventListener('message', event => {
-    if (event.origin === extensionOrigin && event.source === lessonFrame?.contentWindow &&
-        event.data?.type === 'retain-close-lesson-search' && lessonDialog.open) lessonDialog.close();
+    if (event.origin !== extensionOrigin) return;
+    if (event.source === lessonFrame?.contentWindow && event.data?.type === 'retain-close-lesson-search' && lessonDialog.open) lessonDialog.close();
+    const watchFrame = document.getElementById('retain-frame');
+    if (event.source === watchFrame?.contentWindow && event.data?.type === 'retain-open-lesson-search') openLessonSearch(watchFrame);
   });
 
   function renderHome(root) {
@@ -239,7 +242,7 @@ html.rt-fs #retain-welcome { display: none; }
     renderWelcome();
     const id = watchId();
     const studying = id && root.dataset.retainMedia === id + ':learning';
-    const host = settings.focus_on && studying ? document.querySelector('#secondary-inner, #secondary') : null;
+    const host = !sidebarHidden && settings.focus_on && studying ? document.querySelector('#secondary-inner, #secondary') : null;
     updateNext(id, host, force === true);
     lastLayout = location.href;
   }
@@ -263,6 +266,16 @@ html.rt-fs #retain-welcome { display: none; }
     chrome.runtime.sendMessage({ type: 'learning-feed', discover: true }).catch(() => {});
   }, true);
   document.addEventListener('play', () => { if (finished) { finished = false; apply(); } }, true);
+  chrome.storage.local.get('watchSidebarHidden').then(data => {
+    sidebarHidden = Boolean(data.watchSidebarHidden);
+    apply();
+  }).catch(() => {});
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.watchSidebarHidden) {
+      sidebarHidden = Boolean(changes.watchSidebarHidden.newValue);
+      apply();
+    }
+  });
   const timer = setInterval(() => {
     if (!chrome.runtime.id) { clearInterval(timer); return; }
     if (location.href !== lastLayout) finished = false;

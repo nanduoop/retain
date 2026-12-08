@@ -8,8 +8,8 @@
 </head>
 <body>
 <header class="top">
-  <div class="left"><div class="brand">Retain</div><button id="focusBtn" class="focusb" data-act="focus" title="Use your learning feed on YouTube Home"></button></div>
-  <nav id="tabs"><i id="ink"></i>
+  <div class="left"><div class="brand">Retain</div><button class="focusb" data-act="focus" title="Use your learning feed on YouTube Home"></button></div>
+  <nav id="tabs" aria-label="Retain"><i id="ink"></i>
     <button data-act="tab" data-tab="feed">Feed</button>
     <button data-act="tab" data-tab="now">Now</button>
     <button data-act="tab" data-tab="library">Library</button>
@@ -17,7 +17,14 @@
     <button data-act="tab" data-tab="tutor">Tutor</button>
     <button data-act="tab" data-tab="stats">Stats</button>
     <button data-act="tab" data-tab="settings" title="Settings" aria-label="Settings">⚙</button>
+    <details id="compactNav"><summary>More</summary><div>
+      <button data-act="tab" data-tab="review">Review</button>
+      <button data-act="tab" data-tab="tutor">Tutor</button>
+      <button data-act="tab" data-tab="stats">Stats</button>
+      <button data-act="focus" aria-pressed="false">Focus mode</button>
+    </div></details>
   </nav>
+  <button class="btn" id="closeRetainPanel" data-act="closeRetainPanel" hidden>Close panel</button>
 </header>
 <div id="tabActivity" aria-label="Tab activity"></div>
 <aside id="releasePrompt" role="status" hidden></aside>

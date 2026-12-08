@@ -123,19 +123,22 @@ function feedCard(v, primary = false) {
   const learning = v.outcomes?.length ? `<div class="feed-evidence"><h3>What you’ll learn</h3><ul>${v.outcomes.map(outcome => `<li>${esc(outcome)}</li>`).join('')}</ul></div>` : '';
   const status = savedLessonStatus[v.status];
   const featured = primary && Q.has('feed');
+  const actionsView = copy || actions ? `<div class="row feed-actions">${copy}${actions}</div>` : '';
+  const cardDetails = learning + proof + (status ? `<p class="feed-card-status small">${status}</p>` : '') + actionsView;
+  const extra = compactPanel && cardDetails ? `<details class="compact-card-details"><summary>${copy ? 'Transcript &amp; details' : 'Lesson details'}</summary>${cardDetails}</details>` : cardDetails;
   const lead = research ? 'Top match' : v.type === 'resume' ? 'Continue watching' : 'Recommended lesson';
   return `<article class="feed-card${primary ? ' feed-primary' : ''}${featured ? ' feed-featured' : ''}">
     <button class="feed-video" data-act="watchFeed" data-id="${v.id}" data-time="${v.time || 0}" data-playlist="${esc(v.playlist)}">
       <span class="feed-thumb"><img src="https://i.ytimg.com/vi/${v.id}/mqdefault.jpg" alt="" loading="${featured ? 'eager' : 'lazy'}">${v.len ? `<span class="feed-duration">${clock(v.len)}</span>` : ''}${v.type === 'resume' ? `<span class="feed-track"><i style="width:${v.progress}%"></i></span>` : ''}</span>
-      <span class="feed-video-text">${primary ? `<span class="feed-feature-label">${lead}</span>` : ''}<strong>${esc(v.title)}</strong>${details ? `<span class="small">${esc(details)}</span>` : ''}${v.topic || v.why ? `<span class="small feed-why">${esc(v.topic || v.why)}</span>` : ''}${featured ? `<span class="feed-watch-label">${v.type === 'resume' ? 'Resume lesson' : 'Watch lesson'}</span>` : ''}</span>
-    </button>${learning}${proof}${status ? `<p class="feed-card-status small">${status}</p>` : ''}${copy || actions ? `<div class="row feed-actions">${copy}${actions}</div>` : ''}</article>`;
+      <span class="feed-video-text">${primary ? `<span class="feed-feature-label">${lead}</span>` : ''}<strong>${esc(v.title)}</strong>${details ? `<span class="small">${esc(details)}</span>` : ''}${!compactPanel && (v.topic || v.why) ? `<span class="small feed-why">${esc(v.topic || v.why)}</span>` : ''}${featured ? `<span class="feed-watch-label">${v.type === 'resume' ? 'Resume lesson' : 'Watch lesson'}</span>` : ''}</span>
+    </button>${extra}</article>`;
 }
 
 function feedSection(section, title, items, first) {
   if (!items.length) return '';
-  const page = Q.has('feed') ? (section === 'suggestions' ? 18 : 12) : 8;
+  const page = compactPanel ? 5 : Q.has('feed') ? (section === 'suggestions' ? 18 : 12) : 8;
   const limit = F.visible[section] || page;
-  return `<section class="feed-section" id="feed-${section}" tabindex="-1"><div class="row between"><h2>${title}</h2>${items.length > limit ? `<span class="small">${items.length} lessons</span>` : ''}</div><div class="feed-grid">${items.slice(0, limit).map(v => feedCard(v, v === first)).join('')}</div>${items.length > limit ? `<button class="btn feed-more" data-act="moreFeedCards" data-section="${section}" data-limit="${limit + page}">Show ${Math.min(page, items.length - limit)} more</button>` : ''}</section>`;
+  return `<section class="feed-section" id="feed-${section}" tabindex="-1">${title ? `<div class="row between"><h2>${title}</h2>${items.length > limit ? `<span class="small">${items.length} lessons</span>` : ''}</div>` : ''}<div class="feed-grid">${items.slice(0, limit).map(v => feedCard(v, v === first)).join('')}</div>${items.length > limit ? `<button class="btn feed-more" data-act="moreFeedCards" data-section="${section}" data-limit="${limit + page}">Show ${Math.min(page, items.length - limit)} more</button>` : ''}</section>`;
 }
 
 function interestView(data) {
@@ -235,8 +238,29 @@ async function copyFeedTranscript({ id }, button) {
   }
 }
 
+function viewCompactFeed() {
+  const heading = `<header class="compact-feed-heading"><h1>Learning feed</h1><button class="btn" data-act="compactSearch">${F.compactSearch ? 'Back to feed' : 'Search lessons'}</button></header>`;
+  if (F.compactSearch) return heading + researchView();
+  const data = F.data;
+  if (!data) return heading + `<p class="small" role="status">${esc(F.error || 'Loading lessons…')}</p>`;
+  if (data.welcome?.needed) return heading + welcomeView();
+  const sections = [
+    { id: 'continue', label: 'Continue', items: [...data.resume, ...data.chapters], empty: 'Watched lessons and next chapters appear here.' },
+    { id: 'saved', label: 'Saved', items: data.saved, empty: 'Save a video below its YouTube title to find it here.' },
+    { id: 'discover', label: 'Discover', items: data.suggestions, empty: data.checking || data.searching ? 'Checking transcripts for new lessons…' : 'Search for a topic to find new lessons.' }
+  ];
+  const section = sections.find(item => item.id === F.compactSection) || sections.find(item => item.items.length) || sections[2];
+  const filters = `<div class="compact-feed-filters" role="group" aria-label="Lesson sections">${sections.map(item =>
+    `<button type="button" data-act="compactSection" data-section="${item.id}" aria-pressed="${item === section}">${item.label}</button>`).join('')}</div>`;
+  const interests = section.id === 'discover' ? `<div class="compact-interests"><button class="btn" data-act="feedProfile" aria-expanded="${F.profile}">${F.profile ? 'Close interests' : 'Edit interests'}</button>${F.profile ? interestView(data) : ''}</div>` : '';
+  return heading + filters + interests +
+    (feedSection(section.id, '', section.items, null) || `<p class="small compact-empty">${section.empty}</p>`) +
+    (section.id === 'discover' && data.more && !data.checking && !data.searching ? '<button class="btn" data-act="expandFeed">Find more lessons</button>' : '');
+}
+
 function viewFeed() {
   if (Q.has('search')) return researchView();
+  if (compactPanel) return viewCompactFeed();
   if (!F.data) return researchView() + `<section class="card"><h1 class="title">Your learning feed</h1><p class="small">${esc(F.error || 'Finding your next lessons…')}</p>${F.error ? '<button class="btn" data-act="refreshFeed">Try again</button>' : ''}</section>`;
   const data = F.data;
   if (data.welcome?.needed) return researchView() + welcomeView();
@@ -283,6 +307,21 @@ function feedFeedback(payload) {
 
 const feedActions = {
   refreshFeed: () => loadFeed(true),
+  compactSearch: () => {
+    if (Q.has('watch')) {
+      window.parent.postMessage({ type: 'retain-open-lesson-search' }, 'https://www.youtube.com');
+      return;
+    }
+    F.compactSearch = !F.compactSearch;
+    render();
+    if (F.compactSearch) $('#lessonResearch')?.focus();
+    else $('[data-act="compactSearch"]')?.focus();
+  },
+  compactSection: ({ section }) => {
+    F.compactSection = section;
+    render();
+    $(`[data-act="compactSection"][data-section="${section}"]`)?.focus();
+  },
   searchInterest: ({ label }) => searchLessons(label),
   jumpToSaved: () => {
     const saved = $('#feed-saved');
