@@ -1,6 +1,6 @@
 // Panel views for the learning feed and the activity in the current tab.
-const F = { data: null, error: '', timer: null, visible: {}, profile: false, draft: '', starters: [], starterTopic: '', starterLink: '', audio: null, context: null, revision: 0 };
-const visibleFeedState = data => data && JSON.stringify([data.resume, data.chapters, data.suggestions, data.interests, data.welcome, data.checking, data.searching, data.more, !!data.pending, !!data.explore.length]);
+const F = { data: null, error: '', timer: null, visible: {}, profile: false, draft: '', starters: [], starterTopic: '', starterLink: '', audio: null, context: null, revision: 0, query: '', research: null };
+const visibleFeedState = data => data && JSON.stringify([data.saved, data.resume, data.chapters, data.suggestions, data.interests, data.welcome, data.checking, data.searching, data.more, !!data.pending, !!data.explore.length]);
 const starterTopics = ['AI automation', 'Video editing', 'Photography', 'Web development', 'Design', 'Language learning'];
 
 function feedEntry() {
@@ -28,7 +28,7 @@ function scheduleFeed(discover = false) {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  const interested = changes.learningProfile || changes.plans || changes.plan_active || changes.lib;
+  const interested = changes.savedLessons || changes.learningProfile || changes.plans || changes.plan_active || changes.lib;
   if (interested || changes.feedSearch || changes.feedProof || Object.keys(changes).some(k => /^(w|v|learning):/.test(k))) scheduleFeed(!!interested);
 });
 chrome.runtime.onMessage.addListener(message => { if (message.type === 'learning-feed-updated') scheduleFeed(); });
@@ -94,24 +94,46 @@ chrome.tabs.onUpdated.addListener((_id, changes, tab) => {
   if (Object.hasOwn(changes, 'audible') || (tab.active && (changes.url || changes.status === 'complete'))) syncTabContext();
 });
 
+const savedLessonStatus = {
+  checking: 'Reading the transcript…',
+  'no-transcript': 'YouTube has no transcript available for this video.',
+  'needs-ai': 'Add an AI key in Retain Settings to see what this video teaches.',
+  'no-takeaways': 'No clear learning takeaways were found in the transcript.',
+  interrupted: 'The transcript check was interrupted.',
+  error: 'The analysis could not finish.'
+};
+
 function feedCard(v, primary = false) {
   const details = v.type === 'resume' ? `Resume at ${clock(v.time)} · ${v.progress}% covered` : [v.channel, v.len && dur(v.len)].filter(Boolean).join(' · ');
-  const suggestionActions = v.type === 'suggestion' ? `<button class="btn" data-act="saveFeed" data-id="${v.id}">Save to Library</button><button class="btn" data-act="hideFeed" data-id="${v.id}">Hide</button>` : '';
-  const animate = !F.seen?.has(v.id);
-  (F.seen ||= new Set()).add(v.id);
-  const proof = v.proof ? `<details class="feed-proof"><summary>Transcript checked</summary><p>${esc(v.proof.reason)}</p><div class="row">${v.proof.times.map(t => `<button class="btn" data-act="watchFeed" data-id="${v.id}" data-time="${t}">${clock(t)}</button>`).join('')}</div></details>` : '';
-  return `<article class="feed-card${animate ? ' feed-arrival' : ''}${primary ? ' feed-primary' : ''}">
+  const button = (action, label) => `<button class="btn" data-act="${action}" data-id="${v.id}">${label}</button>`;
+  const saved = v.type === 'saved';
+  const suggestion = v.type === 'suggestion';
+  const research = v.type === 'research';
+  const canCopy = v.proof || v.hasTranscript || (saved && ['ready', 'needs-ai', 'no-takeaways'].includes(v.status));
+  const retry = saved && ['needs-ai', 'no-transcript', 'interrupted', 'error'].includes(v.status);
+  const actions = [
+    canCopy && button('copyFeedTranscript', 'Copy transcript'),
+    retry && button('retrySavedLesson', 'Check again'),
+    saved && button('removeSavedLesson', 'Remove from saved'),
+    suggestion && button('saveFeed', 'Save to Library'),
+    suggestion && button('hideFeed', 'Hide'),
+    !saved && !research && button('rejectFeedLesson', 'Not learning')
+  ].filter(Boolean).join('');
+  const proof = v.proof ? `<div class="feed-evidence"><p>${esc(v.proof.reason)}</p><div class="row" aria-label="Transcript evidence timestamps">${v.proof.times.map(t => `<button class="btn" data-act="watchFeed" data-id="${v.id}" data-time="${t}" aria-label="Watch evidence at ${clock(t)}">${clock(t)}</button>`).join('')}</div></div>` : '';
+  const learning = v.outcomes?.length ? `<div class="feed-evidence"><h3>What you’ll learn</h3><ul>${v.outcomes.map(outcome => `<li>${esc(outcome)}</li>`).join('')}</ul></div>` : '';
+  const status = savedLessonStatus[v.status];
+  return `<article class="feed-card${primary ? ' feed-primary' : ''}">
     <button class="feed-video" data-act="watchFeed" data-id="${v.id}" data-time="${v.time || 0}" data-playlist="${esc(v.playlist)}">
       <span class="feed-thumb"><img src="https://i.ytimg.com/vi/${v.id}/mq2.jpg" alt="" loading="lazy">${v.type === 'resume' ? `<span class="feed-track"><i style="width:${v.progress}%"></i></span>` : ''}</span>
-      <span class="feed-video-text"><strong>${esc(v.title)}</strong>${details ? `<span class="small">${esc(details)}</span>` : ''}<span class="small feed-why">${esc(v.why)}</span>${primary ? `<span class="feed-cta">${v.type === 'resume' ? 'Resume lesson' : 'Start lesson'} →</span>` : ''}</span>
-    </button>${proof}<div class="row feed-actions">${suggestionActions}<button class="btn" data-act="rejectFeedLesson" data-id="${v.id}" aria-label="Mark ${esc(v.title)} as not learning">Not learning</button></div></article>`;
+      <span class="feed-video-text">${research && primary ? '<span class="feed-why">Top match</span>' : ''}<strong>${esc(v.title)}</strong>${details ? `<span class="small">${esc(details)}</span>` : ''}${v.topic || v.why ? `<span class="small feed-why">${esc(v.topic || v.why)}</span>` : ''}</span>
+    </button>${learning}${proof}${status ? `<p class="feed-card-status small">${status}</p>` : ''}${actions ? `<div class="row feed-actions">${actions}</div>` : ''}</article>`;
 }
 
 function feedSection(section, title, items, first) {
   if (!items.length) return '';
   const page = Q.has('feed') ? (section === 'suggestions' ? 18 : 12) : 8;
   const limit = F.visible[section] || page;
-  return `<section class="feed-section"><div class="row between"><h2>${title}</h2>${items.length > limit ? `<span class="small">${items.length} verified</span>` : ''}</div><div class="feed-grid">${items.slice(0, limit).map(v => feedCard(v, v === first)).join('')}</div>${items.length > limit ? `<button class="btn feed-more" data-act="moreFeedCards" data-section="${section}" data-limit="${limit + page}">Show ${Math.min(page, items.length - limit)} more</button>` : ''}</section>`;
+  return `<section class="feed-section"><div class="row between"><h2>${title}</h2>${items.length > limit ? `<span class="small">${items.length} lessons</span>` : ''}</div><div class="feed-grid">${items.slice(0, limit).map(v => feedCard(v, v === first)).join('')}</div>${items.length > limit ? `<button class="btn feed-more" data-act="moreFeedCards" data-section="${section}" data-limit="${limit + page}">Show ${Math.min(page, items.length - limit)} more</button>` : ''}</section>`;
 }
 
 function interestView(data) {
@@ -152,10 +174,67 @@ function finishWelcome(payload, status) {
   });
 }
 
+function researchView() {
+  const job = F.research;
+  return `<section class="feed-research"><form data-feed-form="research"><label for="lessonResearch">What do you want to learn?</label>
+    <div class="row"><input id="lessonResearch" name="query" type="search" maxlength="120" required placeholder="e.g. How to color grade in DaVinci Resolve" value="${esc(F.query)}"><button class="btn pri" type="submit">Search lessons</button></div>
+    </form><p class="small" role="status">${!job ? 'Retain looks for videos that teach your topic and checks their transcripts.' : job.pending ? `Searching YouTube and checking transcripts for “${esc(job.query)}”…` : esc(job.error || (job.results.length ? `Checked ${job.checked} videos for “${job.query}”.` : `No transcript-verified lesson found for “${job.query}”. Try a more specific topic.`))}</p></section>
+    ${job?.results?.length ? feedSection('research', 'Search results', job.results, job.results[0]) : ''}`;
+}
+
+async function searchLessons(value) {
+  const query = value.trim();
+  if (!query) return;
+  const job = F.research = { query, pending: true };
+  render();
+  $('#lessonResearch')?.focus();
+  try {
+    const reply = await chrome.runtime.sendMessage({ type: 'research-lesson', query });
+    if (reply?.error || !reply?.results) throw new Error(reply?.error || 'Search was interrupted. Try again.');
+    Object.assign(job, reply);
+  } catch (e) {
+    job.error = e.message;
+  } finally {
+    job.pending = false;
+    if (F.research === job && S.tab === 'feed') {
+      render();
+    }
+  }
+}
+
+function changeSavedLesson(id, action) {
+  return run(action === 'remove' ? 'Removing saved lesson…' : 'Checking transcript…', async () => {
+    const reply = await chrome.runtime.sendMessage({ type: 'saved-lesson', action, id });
+    if (!reply?.ok) throw new Error(reply?.error || 'Could not update the saved lesson.');
+    await loadFeed();
+  });
+}
+
+async function copyFeedTranscript({ id }, button) {
+  button.disabled = true;
+  button.textContent = 'Preparing transcript…';
+  const msg = $('#msg');
+  try {
+    const reply = await chrome.runtime.sendMessage({ type: 'copy-feed-transcript', id });
+    if (!reply?.text) throw new Error(reply?.error || 'The transcript is unavailable.');
+    await navigator.clipboard.writeText(reply.text);
+    button.textContent = 'Copied';
+    msg.className = 'busy';
+    msg.textContent = 'Full transcript copied.';
+  } catch (e) {
+    button.textContent = 'Copy transcript';
+    msg.className = 'err';
+    msg.textContent = e.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function viewFeed() {
-  if (!F.data) return `<section class="card"><h1 class="title">Your learning feed</h1><p class="small">${esc(F.error || 'Finding your next lessons…')}</p>${F.error ? '<button class="btn" data-act="refreshFeed">Try again</button>' : ''}</section>`;
+  const research = researchView();
+  if (!F.data) return research + `<section class="card"><h1 class="title">Your learning feed</h1><p class="small">${esc(F.error || 'Finding your next lessons…')}</p>${F.error ? '<button class="btn" data-act="refreshFeed">Try again</button>' : ''}</section>`;
   const data = F.data;
-  if (data.welcome?.needed) return welcomeView();
+  if (data.welcome?.needed) return research + welcomeView();
   const total = data.resume.length + data.chapters.length + data.suggestions.length;
   const first = data.resume[0] || data.chapters[0] || data.suggestions[0];
   const scanning = data.checking || data.searching;
@@ -163,8 +242,9 @@ function viewFeed() {
   const activity = data.checking ? (total ? 'Checking transcripts for more lessons…' : 'Checking your first lessons…') : data.searching ? 'Finding lessons for your interests…' : '';
   const status = [count, activity].filter(Boolean).join(' · ') || (data.pending ? 'More lessons are waiting to be checked.' : 'No transcript-verified lessons are ready.');
   return `<header class="feed-heading"><div class="row between"><h1>Your learning feed</h1><div class="row">${data.more && !scanning ? '<button class="btn" data-act="expandFeed">Find more lessons</button>' : ''}<button class="btn" aria-expanded="${F.profile}" data-act="feedProfile">${F.profile ? 'Close interests' : 'Edit interests'}</button></div></div><p class="small feed-status" role="status">${status}</p>${interestView(data)}</header>` +
+    research + feedSection('saved', 'Saved for later', data.saved, null) +
     feedSection('resume', 'Pick up where you left off', data.resume, first) + feedSection('chapters', 'Next chapters', data.chapters, first) + feedSection('suggestions', 'What to learn next', data.suggestions, first) +
-    (!total && !scanning ? `<section class="feed-welcome feed-welcome-retry"><p>${data.more ? 'Try another search or check a lesson you already have.' : 'Try another topic or add a video with captions.'}</p>${starterLinkForm()}</section>` : '');
+    (!total && !scanning && !data.saved.length ? `<section class="feed-welcome feed-welcome-retry"><p>${data.more ? 'Try another search or check a lesson you already have.' : 'Try another topic or add a video with captions.'}</p>${starterLinkForm()}</section>` : '');
 }
 
 function watchFeed({ id, time, playlist }) {
@@ -192,6 +272,9 @@ function feedFeedback(payload) {
 
 const feedActions = {
   refreshFeed: () => loadFeed(true),
+  copyFeedTranscript,
+  retrySavedLesson: ({ id }) => changeSavedLesson(id, 'retry'),
+  removeSavedLesson: ({ id }) => changeSavedLesson(id, 'remove'),
   expandFeed: () => loadFeed(true, true),
   moreFeedCards: d => { F.visible[d.section] = Number(d.limit); render(); },
   toggleStarterTopic: ({ label }) => {
@@ -224,6 +307,7 @@ const feedActions = {
 };
 
 document.addEventListener('input', e => {
+  if (e.target.id === 'lessonResearch') F.query = e.target.value;
   if (e.target.id === 'feedTopic') F.draft = e.target.value;
   if (e.target.id === 'starterTopic') F.starterTopic = e.target.value;
   if (e.target.id === 'starterLink') F.starterLink = e.target.value;
@@ -232,6 +316,7 @@ document.addEventListener('submit', e => {
   const kind = e.target.dataset.feedForm;
   if (!kind) return;
   e.preventDefault();
+  if (kind === 'research') { searchLessons(new FormData(e.target).get('query')); return; }
   if (kind === 'topics') finishWelcome({ action: 'start', topics: [...F.starters, F.starterTopic.trim()].filter(Boolean) }, 'Starting your learning feed…');
   else finishWelcome({ action: 'starter-lesson', id: starterVideoID(F.starterLink) }, 'Adding your lesson to the check queue…');
 });

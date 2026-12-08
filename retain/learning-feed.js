@@ -11,7 +11,7 @@ const coverage = (w, duration) => w?.buckets?.length && (w.dur || duration) ? Ma
 
 function feedWelcome(data) {
   const profile = data.learningProfile || {};
-  const started = profile.started || profile.topics?.length || data.lib?.length || data.plans?.length;
+  const started = profile.started || profile.topics?.length || data.lib?.length || data.plans?.length || Object.keys(data.savedLessons || {}).length;
   return { needed: !started, prompt: !started && !profile.welcomeDismissed };
 }
 
@@ -26,7 +26,7 @@ function resumeAt(w, duration) {
 }
 
 async function feedData() {
-  const keys = ['lib', 'plans', 'plan_active', 'pt', 'learningProfile', 'feedSearch', 'feedProof', 'settings'];
+  const keys = ['lib', 'plans', 'plan_active', 'pt', 'learningProfile', 'feedSearch', 'feedProof', 'settings', 'savedLessons'];
   const base = await get(keys);
   const lib = (base.lib || []).filter(videoID);
   const plans = (base.plans || []).filter(p => p?.modules?.length);
@@ -75,6 +75,13 @@ function interestProfile(data) {
     const recent = Math.max(0, 1 - (Date.now() - (w?.last || v.added || 0)) / (45 * 86400000));
     const completed = coverage(w, v.dur) >= .9;
     add(topic, (v.auto ? 1 : 2) + recent * 3 + Math.min((w?.sec || 0) / 600, 3) + (completed ? 2 : 0), completed);
+  }
+  const savedTopics = new Set();
+  for (const lesson of Object.values(data.savedLessons || {})) {
+    const key = topicKey(lesson.topic);
+    if (!key || savedTopics.has(key)) continue;
+    savedTopics.add(key);
+    add(lesson.topic, 4);
   }
   for (const hint of data.learningProfile?.siteHints || []) {
     const age = (Date.now() - hint.at) / 86400000;
@@ -155,7 +162,7 @@ function buildLearningFeed(data) {
   const interests = interestProfile({ ...data, videos });
   const active = interests.filter(t => t.state !== 'muted').slice(0, FEED_TOPIC_LIMIT);
   const topicCandidates = [], explore = [];
-  const excluded = new Set([...used, ...data.ids, ...(data.learningProfile?.hidden || [])]);
+  const excluded = new Set([...used, ...data.ids, ...Object.keys(data.savedLessons || {}), ...(data.learningProfile?.hidden || [])]);
   for (const topic of active) {
     const entry = (data.feedSearch || []).find(item => item.key === topicKey(topic.label));
     const query = topic.label + (topic.completed ? ' practical project tutorial' : ' fundamentals tutorial');
@@ -252,7 +259,7 @@ function discoverFeed(data, feed, expand = false) {
 }
 
 async function requestFeed(m) {
-  if (m.action === 'welcome') return feedWelcome(await get(['learningProfile', 'lib', 'plans']));
+  if (m.action === 'welcome') return feedWelcome(await get(['learningProfile', 'lib', 'plans', 'savedLessons']));
   const data = await feedData();
   const feed = buildLearningFeed(data);
   const welcome = feedWelcome(data);
@@ -268,7 +275,9 @@ async function requestFeed(m) {
     discoverFeed(data, feed, !!m.expand)?.catch(() => {});
   }
   const ready = verifiedFeed(data, feed);
-  return { ...ready, welcome, searching: !!discovery, more: !!ready.pending || (data.settings?.feed_discovery !== false && !!pendingSearches(data, feed, true).length) };
+  const saved = Object.values(data.savedLessons || {}).sort((a, b) => b.savedAt - a.savedAt)
+    .map(v => ({ ...v, type: 'saved', status: v.status === 'checking' && !savedLessonJobs.has(v.id) ? 'interrupted' : v.status }));
+  return { ...ready, saved, welcome, searching: !!discovery, more: !!ready.pending || (data.settings?.feed_discovery !== false && !!pendingSearches(data, feed, true).length) };
 }
 
 async function addStarterLesson(id) {
@@ -370,3 +379,30 @@ chrome.storage.onChanged.addListener((changes, area) => {
     requestFeed({ discover: true }).catch(() => {});
   }, 600);
 });
+
+// Search multiple phrasings, then rank only lessons with transcript evidence.
+async function researchLesson(value) {
+  const query = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 120) : '';
+  if (!query) throw new Error('Enter a topic you want to learn.');
+  const searches = await Promise.allSettled([query, query + ' step by step tutorial'].map(term =>
+    rtSearch(term, { anonymous: true, signal: AbortSignal.timeout(10000) })));
+  if (searches.every(result => result.status === 'rejected')) throw new Error('YouTube search is unavailable. Try again.');
+  const candidates = new Map();
+  const after = await settings();
+  for (const search of searches) {
+    if (search.status !== 'fulfilled') continue;
+    search.value.forEach((video, index) => {
+      if (!videoID(video.id) || !video.title || rtContext.entertainment(video) || rtContext.video(video) === 'music') return;
+      const score = Math.max(0, suggestionScore(video, query)) * 2 + (20 - index) / 4;
+      if (!candidates.has(video.id) || candidates.get(video.id).score < score) candidates.set(video.id, { ...video, score });
+    });
+  }
+  const ranked = [...candidates.values()].sort((a, b) => b.score - a.score).slice(0, 6);
+  const checked = await Promise.all(ranked.map(async video => {
+    const proof = await inspectLesson({ ...video, goal: query, subject: query }, after);
+    return { ...video, proof, type: 'research' };
+  }));
+  const results = checked.filter(video => video.proof.status === 'verified').sort((a, b) =>
+    Number(b.proof.method === 'ai') - Number(a.proof.method === 'ai') || b.proof.times.length - a.proof.times.length || b.score - a.score);
+  return { results: results.slice(0, 3), checked: checked.length };
+}

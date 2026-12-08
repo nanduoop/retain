@@ -1,7 +1,7 @@
 // Background worker: opens the side panel, and does the AI work that content scripts ask for
 // (is this video learning? what is a plain title for it?). Content scripts cannot call the AI
 // APIs themselves because pages enforce CORS on them, so they message this worker.
-importScripts('ai.js', 'context.js', 'feed-verification.js', 'learning-feed.js', 'recap-worker.js');
+importScripts('update-check.js', 'ai.js', 'context.js', 'feed-verification.js', 'learning-feed.js', 'saved-lessons.js', 'recap-worker.js');
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
@@ -206,8 +206,29 @@ function noteText(m) {
 }
 
 chrome.runtime.onMessage.addListener((m, _s, send) => {
+  if (m.type === 'chrome-updates' && _s.url?.startsWith(chrome.runtime.getURL('panel.html'))) {
+    handleChromeUpdates(m).then(send, e => send({ error: e.message }));
+    return true;
+  }
   if (m.type === 'roast-interests') {
     roastInterests().then(topics => send({ topics }), () => send({ topics: [] }));
+    return true;
+  }
+  if (m.type === 'open-retain-feed' && _s.url?.startsWith('https://www.youtube.com/')) {
+    const query = m.search ? '&search=1' : '';
+    chrome.tabs.create({ url: chrome.runtime.getURL('panel.html') + '?feed=1' + query }).then(() => send({ ok: true }), e => send({ error: e.message }));
+    return true;
+  }
+  if (m.type === 'research-lesson' && _s.url?.startsWith(chrome.runtime.getURL(''))) {
+    withAlive(() => researchLesson(m.query)).then(send, e => send({ error: e.message }));
+    return true;
+  }
+  if (m.type === 'saved-lesson') {
+    saveLesson(m, _s).then(send, e => send({ error: e.message }));
+    return true;
+  }
+  if (m.type === 'copy-feed-transcript' && _s.url?.startsWith(chrome.runtime.getURL(''))) {
+    withAlive(() => copyableTranscript(m.id)).then(send, e => send({ error: e.message }));
     return true;
   }
   if (m.type === 'lesson-recap') {
