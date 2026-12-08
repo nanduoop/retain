@@ -1,5 +1,10 @@
 // Ask before installing a release and obtain the unpacked folder on first use.
+const canUseReleaseFolder = typeof window.showDirectoryPicker === 'function';
 const releaseUI = { installed: '', dismissed: '', status: '', release: null, folder: false };
+
+function zipDownload(version) {
+  return `<a class="btn pri" href="https://github.com/nanduoop/retain/releases/download/chrome-v${version}/Retain-${version}.zip" rel="noopener noreferrer">Download ZIP</a>`;
+}
 
 function renderReleasePrompt(release) {
   const prompt = document.getElementById('releasePrompt');
@@ -12,9 +17,9 @@ function renderReleasePrompt(release) {
   const version = match[1];
   if (prompt.dataset.version === version && !prompt.hidden) return;
   prompt.dataset.version = version;
-  const action = release.direct
+  const action = release.direct && canUseReleaseFolder
     ? `<button class="btn pri" type="button" data-act="installRelease" data-version="${version}">Update now</button>`
-    : `<a class="btn" href="https://github.com/nanduoop/retain/releases/tag/chrome-v${version}" target="_blank" rel="noopener noreferrer">Download update</a>`;
+    : zipDownload(version);
   prompt.innerHTML = `<strong>Retain ${version} is available</strong><div class="row">${action}<button class="btn" type="button">Later</button></div>`;
   prompt.querySelector('button:last-child').addEventListener('click', () => {
     releaseUI.dismissed = version;
@@ -26,8 +31,14 @@ function renderReleasePrompt(release) {
 function viewReleaseSettings() {
   const installed = releaseUI.installed || chrome.runtime.getManifest().version;
   const headline = `<section class="card" id="extensionUpdates"><h3>Extension updates</h3><p class="small">Installed version ${esc(installed)}</p>`;
-  if (Q.has('embed')) return headline + '<button class="btn" data-act="openReleaseSettings">Open update settings</button></section>';
   const release = releaseUI.release;
+  const downloadable = release && /^\d+\.\d+\.\d+$/.test(release.version);
+  if (!canUseReleaseFolder) {
+    return headline + `<p class="small">This browser uses ZIP updates. Extract the ZIP into your existing Retain folder, then reload Retain on the Extensions page.</p>
+      <div class="row"><button class="btn" data-act="checkRelease">Check for updates</button>${downloadable ? zipDownload(release.version) : ''}</div>
+      <p class="small" role="status">${esc(releaseUI.status)}</p></section>`;
+  }
+  if (Q.has('embed')) return headline + '<button class="btn" data-act="openReleaseSettings">Open update settings</button></section>';
   const available = release?.direct && /^\d+\.\d+\.\d+$/.test(release.version);
   return headline + `<p class="small">${releaseUI.folder ? 'The unpacked extension folder is connected.' : 'Choose the unpacked Retain folder once. Future updates can then download, install, and reload Retain from the update button.'}</p>
     <div class="row"><button class="btn" data-act="checkRelease">Check for updates</button><button class="btn" data-act="chooseReleaseFolder">${releaseUI.folder ? 'Change folder' : available ? 'Choose folder and update' : 'Choose extension folder'}</button>
@@ -42,7 +53,7 @@ async function updateReleaseUI(action) {
   releaseUI.release = reply.release;
   if (action === 'check') releaseUI.status = reply.release ? `Retain ${reply.release.version} is available.` : 'Retain is up to date.';
   else if (reply.installStatus) releaseUI.status = reply.installStatus;
-  if (!Q.has('embed')) {
+  if (!Q.has('embed') && canUseReleaseFolder) {
     const folder = await installStorage('folder');
     releaseUI.folder = Boolean(folder && await folder.queryPermission({ mode: 'readwrite' }) === 'granted');
   }
@@ -88,7 +99,7 @@ async function applyAvailableRelease(version) {
 async function chooseReleaseFolder() {
   let directory;
   try {
-    if (!window.showDirectoryPicker) throw new Error('Open Retain update settings in a regular Brave or Chrome tab.');
+    if (!canUseReleaseFolder) throw new Error('Open Retain update settings in a regular Brave or Chrome tab.');
     directory = await window.showDirectoryPicker({ id: 'retain-extension', mode: 'readwrite', startIn: 'desktop' });
     await navigator.locks.request('retain-local-install', async () => {
       await confirmInstallFolder(directory);

@@ -204,8 +204,8 @@
   });
 
   // Keep Retain below the watch title, outside YouTube's scrolling action row.
-  let saveBar, saveButton, feedButton, saveStatus, buttonVideo, sentVideo;
-  let savedLessons = {};
+  let saveBar, saveButton, feedButton, showPanelButton, saveStatus, buttonVideo, sentVideo;
+  let savedLessons = {}, sidebarHidden = false;
   function updateSaveButton() {
     const id = location.pathname === '/watch' ? pageId() : null;
     const metadata = id && document.querySelector('ytd-watch-metadata');
@@ -232,6 +232,8 @@
       feedButton.addEventListener('click', () => {
         chrome.runtime.sendMessage({ type: 'open-retain-feed' }).catch(() => {});
       });
+      showPanelButton = button('Show Retain panel');
+      showPanelButton.addEventListener('click', () => set({ watchSidebarHidden: false }).catch(() => {}));
       saveStatus = document.createElement('span');
       saveStatus.setAttribute('role', 'status');
       saveStatus.style.fontSize = '12px';
@@ -262,6 +264,7 @@
     saveButton.textContent = saved ? 'Saved for later' : sending ? 'Saving…' : 'Save for later';
     saveButton.disabled = saved || sending;
     feedButton.hidden = !saved;
+    showPanelButton.hidden = !sidebarHidden;
     if (title && title.nextElementSibling !== saveBar) title.after(saveBar);
     else if (!title && saveBar.parentElement !== host) host.prepend(saveBar);
   }
@@ -336,12 +339,16 @@
       tick(true);
     }, true);
     if (!EMBED) {
-      get('savedLessons').then(data => { savedLessons = data.savedLessons || {}; updateSaveButton(); }).catch(() => {});
+      get(['savedLessons', 'watchSidebarHidden']).then(data => {
+        savedLessons = data.savedLessons || {};
+        sidebarHidden = Boolean(data.watchSidebarHidden);
+        updateSaveButton();
+      }).catch(() => {});
       chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === 'local' && changes.savedLessons) {
-          savedLessons = changes.savedLessons.newValue || {};
-          updateSaveButton();
-        }
+        if (area !== 'local') return;
+        if (changes.savedLessons) savedLessons = changes.savedLessons.newValue || {};
+        if (changes.watchSidebarHidden) sidebarHidden = Boolean(changes.watchSidebarHidden.newValue);
+        if (changes.savedLessons || changes.watchSidebarHidden) updateSaveButton();
       });
       window.addEventListener('yt-navigate-finish', updateSaveButton);
     }

@@ -10,6 +10,16 @@ const clock = t => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t
 const dur = s => { s = Math.round(s || 0); if (s < 60) return s + 's'; const m = Math.round(s / 60); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + pad(m % 60) + 'm'; };
 const DAYS = 60;
 const Q = new URLSearchParams(location.search);
+const nativeSidePanel = !Q.has('embed') && !Q.has('feed') && !Q.has('settings');
+const compactPanel = nativeSidePanel || Q.has('watch');
+if (compactPanel) {
+  document.documentElement.classList.add('compact-panel');
+  if (Q.has('watch') || chrome.sidePanel?.close) {
+    const close = $('#closeRetainPanel');
+    close.hidden = false;
+    close.textContent = Q.has('watch') ? 'Hide panel' : 'Close panel';
+  }
+}
 if (Q.get('theme')) document.documentElement.dataset.theme = Q.get('theme');
 if (Q.has('feed')) document.documentElement.classList.add('wide-feed');
 if (Q.has('search')) document.documentElement.classList.add('search-feed');
@@ -478,11 +488,19 @@ async function run(label, fn) {
 }
 
 const acts = {
+  closeRetainPanel: () => run('Closing Retain…', async () => {
+    if (Q.has('watch')) {
+      await set({ watchSidebarHidden: true });
+    } else if (nativeSidePanel) {
+      const window = await chrome.windows.getCurrent();
+      await chrome.sidePanel.close({ windowId: window.id });
+    }
+  }),
   ...releaseActions,
   ...noteActions,
   ...feedActions,
   ...recapActions,
-  tab: d => { S.tab = d.tab; S.confirmForget = false; $('#msg').className = ''; render(); if (d.tab === 'settings') refreshBytes().then(render); if (d.tab === 'feed') feedEntry(); },
+  tab: d => { $('#compactNav').open = false; S.tab = d.tab; S.confirmForget = false; $('#msg').className = ''; render(); if (d.tab === 'settings') refreshBytes().then(render); if (d.tab === 'feed') feedEntry(); },
   track: () => run('Adding…', async () => {
     const n = S.now; let meta = { title: n.title, channel: n.channel, dur: n.dur };
     if (!meta.title || !meta.channel) { try { const j = await (await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + n.id))).json(); meta.title = meta.title || j.title; meta.channel = meta.channel || j.author_name; } catch (e) {} }
@@ -894,6 +912,7 @@ const M = window.Motion, calm = () => matchMedia('(prefers-reduced-motion: reduc
 const SPRING = { type: 'spring', duration: .5, bounce: 0 };
 let viewKey = '', inkSet = false;
 function moveInk() {
+  if (compactPanel) return;
   const ink = $('#ink'), b = document.querySelector('#tabs button.on'); if (!ink || !b) return;
   const t = `translateX(${b.offsetLeft + 8}px) scaleX(${Math.max(1, b.offsetWidth - 16)})`;
   if (!M || calm() || !inkSet) ink.style.transform = t; else M.animate(ink, { transform: t }, { type: 'spring', duration: .45, bounce: .15 });
@@ -908,7 +927,11 @@ function enter() {
 function render() {
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === S.tab);
   document.body.className = 'tab-' + S.tab;
-  const fb = $('#focusBtn'); if (fb) { fb.textContent = S.settings.focus_on ? 'Learning feed on' : 'Learning feed off'; fb.classList.toggle('on', !!S.settings.focus_on); fb.setAttribute('aria-pressed', String(!!S.settings.focus_on)); }
+  for (const button of document.querySelectorAll('[data-act="focus"]')) {
+    button.textContent = 'Focus mode';
+    button.classList.toggle('on', !!S.settings.focus_on);
+    button.setAttribute('aria-pressed', String(!!S.settings.focus_on));
+  }
   refreshActivity();
   const active = document.activeElement;
   const selection = active?.id === 'lessonResearch' ? [active.selectionStart, active.selectionEnd] : null;
