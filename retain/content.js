@@ -203,17 +203,19 @@
     if (ch['learning:' + cur.id]) cur.preference = ch['learning:' + cur.id].newValue;
   });
 
-  // Mount beside the watch actions, including on YouTube's in-page navigation.
+  // Keep Retain below the watch title, outside YouTube's scrolling action row.
   let saveBar, saveButton, feedButton, saveStatus, buttonVideo, sentVideo;
   let savedLessons = {};
   function updateSaveButton() {
     const id = location.pathname === '/watch' ? pageId() : null;
-    const host = id && document.querySelector('ytd-watch-metadata #top-level-buttons-computed, ytd-watch-metadata #actions, ytd-watch-metadata');
+    const metadata = id && document.querySelector('ytd-watch-metadata');
+    const title = metadata && metadata.querySelector('#title');
+    const host = title?.parentElement || metadata || (id && document.querySelector('#below, #primary-inner'));
     if (!host || EMBED) { saveBar?.remove(); buttonVideo = null; return; }
     if (!saveBar) {
       saveBar = document.createElement('div');
       saveBar.id = 'retain-watch-actions';
-      saveBar.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:6px 8px;color:var(--yt-spec-text-primary)';
+      saveBar.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0;color:var(--yt-spec-text-primary,#777)';
       const button = label => {
         const el = document.createElement('button');
         el.type = 'button'; el.textContent = label;
@@ -222,6 +224,10 @@
         return el;
       };
       saveButton = button('Save for later');
+      saveButton.title = 'Save this video and check what it teaches with Retain';
+      saveButton.style.fontWeight = '650';
+      saveButton.style.backgroundColor = 'var(--yt-spec-text-primary,#222)';
+      saveButton.style.color = 'var(--yt-spec-base-background,#fff)';
       feedButton = button('View saved lessons');
       feedButton.addEventListener('click', () => {
         chrome.runtime.sendMessage({ type: 'open-retain-feed' }).catch(() => {});
@@ -256,7 +262,8 @@
     saveButton.textContent = saved ? 'Saved for later' : sending ? 'Saving…' : 'Save for later';
     saveButton.disabled = saved || sending;
     feedButton.hidden = !saved;
-    if (saveBar.parentElement !== host) host.append(saveBar);
+    if (title && title.nextElementSibling !== saveBar) title.after(saveBar);
+    else if (!title && saveBar.parentElement !== host) host.prepend(saveBar);
   }
 
   // ---- transcript ----

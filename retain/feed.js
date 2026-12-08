@@ -111,8 +111,8 @@ function feedCard(v, primary = false) {
   const research = v.type === 'research';
   const canCopy = v.proof || v.hasTranscript || (saved && ['ready', 'needs-ai', 'no-takeaways'].includes(v.status));
   const retry = saved && ['needs-ai', 'no-transcript', 'interrupted', 'error'].includes(v.status);
+  const copy = canCopy ? button('copyFeedTranscript', 'Copy transcript') : '';
   const actions = [
-    canCopy && button('copyFeedTranscript', 'Copy transcript'),
     retry && button('retrySavedLesson', 'Check again'),
     saved && button('removeSavedLesson', 'Remove from saved'),
     suggestion && button('saveFeed', 'Save to Library'),
@@ -122,23 +122,25 @@ function feedCard(v, primary = false) {
   const proof = v.proof ? `<div class="feed-evidence"><p>${esc(v.proof.reason)}</p><div class="row" aria-label="Transcript evidence timestamps">${v.proof.times.map(t => `<button class="btn" data-act="watchFeed" data-id="${v.id}" data-time="${t}" aria-label="Watch evidence at ${clock(t)}">${clock(t)}</button>`).join('')}</div></div>` : '';
   const learning = v.outcomes?.length ? `<div class="feed-evidence"><h3>What you’ll learn</h3><ul>${v.outcomes.map(outcome => `<li>${esc(outcome)}</li>`).join('')}</ul></div>` : '';
   const status = savedLessonStatus[v.status];
-  return `<article class="feed-card${primary ? ' feed-primary' : ''}">
+  const featured = primary && Q.has('feed');
+  const lead = research ? 'Top match' : v.type === 'resume' ? 'Continue watching' : 'Recommended lesson';
+  return `<article class="feed-card${primary ? ' feed-primary' : ''}${featured ? ' feed-featured' : ''}">
     <button class="feed-video" data-act="watchFeed" data-id="${v.id}" data-time="${v.time || 0}" data-playlist="${esc(v.playlist)}">
-      <span class="feed-thumb"><img src="https://i.ytimg.com/vi/${v.id}/mq2.jpg" alt="" loading="lazy">${v.type === 'resume' ? `<span class="feed-track"><i style="width:${v.progress}%"></i></span>` : ''}</span>
-      <span class="feed-video-text">${research && primary ? '<span class="feed-why">Top match</span>' : ''}<strong>${esc(v.title)}</strong>${details ? `<span class="small">${esc(details)}</span>` : ''}${v.topic || v.why ? `<span class="small feed-why">${esc(v.topic || v.why)}</span>` : ''}</span>
-    </button>${learning}${proof}${status ? `<p class="feed-card-status small">${status}</p>` : ''}${actions ? `<div class="row feed-actions">${actions}</div>` : ''}</article>`;
+      <span class="feed-thumb"><img src="https://i.ytimg.com/vi/${v.id}/mqdefault.jpg" alt="" loading="${featured ? 'eager' : 'lazy'}">${v.len ? `<span class="feed-duration">${clock(v.len)}</span>` : ''}${v.type === 'resume' ? `<span class="feed-track"><i style="width:${v.progress}%"></i></span>` : ''}</span>
+      <span class="feed-video-text">${primary ? `<span class="feed-feature-label">${lead}</span>` : ''}<strong>${esc(v.title)}</strong>${details ? `<span class="small">${esc(details)}</span>` : ''}${v.topic || v.why ? `<span class="small feed-why">${esc(v.topic || v.why)}</span>` : ''}${featured ? `<span class="feed-watch-label">${v.type === 'resume' ? 'Resume lesson' : 'Watch lesson'}</span>` : ''}</span>
+    </button>${learning}${proof}${status ? `<p class="feed-card-status small">${status}</p>` : ''}${copy || actions ? `<div class="row feed-actions">${copy}${actions}</div>` : ''}</article>`;
 }
 
 function feedSection(section, title, items, first) {
   if (!items.length) return '';
   const page = Q.has('feed') ? (section === 'suggestions' ? 18 : 12) : 8;
   const limit = F.visible[section] || page;
-  return `<section class="feed-section"><div class="row between"><h2>${title}</h2>${items.length > limit ? `<span class="small">${items.length} lessons</span>` : ''}</div><div class="feed-grid">${items.slice(0, limit).map(v => feedCard(v, v === first)).join('')}</div>${items.length > limit ? `<button class="btn feed-more" data-act="moreFeedCards" data-section="${section}" data-limit="${limit + page}">Show ${Math.min(page, items.length - limit)} more</button>` : ''}</section>`;
+  return `<section class="feed-section" id="feed-${section}" tabindex="-1"><div class="row between"><h2>${title}</h2>${items.length > limit ? `<span class="small">${items.length} lessons</span>` : ''}</div><div class="feed-grid">${items.slice(0, limit).map(v => feedCard(v, v === first)).join('')}</div>${items.length > limit ? `<button class="btn feed-more" data-act="moreFeedCards" data-section="${section}" data-limit="${limit + page}">Show ${Math.min(page, items.length - limit)} more</button>` : ''}</section>`;
 }
 
 function interestView(data) {
   const active = data.interests.filter(t => t.state !== 'muted').slice(0, 5);
-  if (!F.profile) return active.length ? `<div class="feed-interests" aria-label="Current interests">${active.map(t => `<span>${esc(t.label)}</span>`).join('')}</div>` : '';
+  if (!F.profile) return active.length ? `<div class="feed-interests" aria-label="Current interests">${active.map(t => `<button type="button" class="btn" data-act="searchInterest" data-label="${esc(t.label)}">${esc(t.label)}</button>`).join('')}</div>` : '';
   return `<section class="feed-profile"><label for="feedTopic">A topic you want to learn</label><div class="row"><input type="text" id="feedTopic" maxlength="64" placeholder="e.g. AI filmmaking" value="${esc(F.draft)}"><button class="btn pri" data-act="addFeedTopic">Follow topic</button></div>
     ${data.interests.length ? `<ul class="feed-topics">${data.interests.map(t => `<li><div><strong>${esc(t.label)}</strong><div class="small">${t.state === 'pinned' ? 'Following' : t.state === 'muted' ? 'Muted' : t.fromSite ? 'From a study site' : 'From your lessons or plans'}</div></div><div class="row">${t.state === 'inferred' ? `<button class="btn" data-act="pinFeedTopic" data-label="${esc(t.label)}">Follow</button>` : `<button class="btn" data-act="${t.state === 'muted' ? 'unmuteFeedTopic' : 'resetFeedTopic'}" data-label="${esc(t.label)}">${t.state === 'muted' ? 'Unmute' : 'Unfollow'}</button>`}${t.state !== 'muted' ? `<button class="btn" data-act="muteFeedTopic" data-label="${esc(t.label)}">Mute</button>` : ''}</div></li>`).join('')}</ul>` : ''}</section>`;
 }
@@ -174,17 +176,18 @@ function finishWelcome(payload, status) {
   });
 }
 
-function researchView() {
+function researchView(interests = '') {
   const job = F.research;
   return `<section class="feed-research"><form data-feed-form="research"><label for="lessonResearch">What do you want to learn?</label>
-    <div class="row"><input id="lessonResearch" name="query" type="search" maxlength="120" required placeholder="e.g. How to color grade in DaVinci Resolve" value="${esc(F.query)}"><button class="btn pri" type="submit">Search lessons</button></div>
-    </form><p class="small" role="status">${!job ? 'Retain looks for videos that teach your topic and checks their transcripts.' : job.pending ? `Searching YouTube and checking transcripts for “${esc(job.query)}”…` : esc(job.error || (job.results.length ? `Checked ${job.checked} videos for “${job.query}”.` : `No transcript-verified lesson found for “${job.query}”. Try a more specific topic.`))}</p></section>
+    <div class="feed-search-field"><input id="lessonResearch" name="query" type="search" maxlength="120" required placeholder="e.g. How to color grade in DaVinci Resolve" value="${esc(F.query)}"><button class="btn pri" type="submit">Search lessons</button></div>
+    </form>${interests}<p class="small feed-search-status" role="status">${!job ? 'Retain looks for videos that teach your topic and checks their transcripts.' : job.pending ? `Searching YouTube and checking transcripts for “${esc(job.query)}”…` : esc(job.error || (job.results.length ? `Checked ${job.checked} ${job.checked === 1 ? 'video' : 'videos'} for “${job.query}”.` : `No transcript-verified lesson found for “${job.query}”. Try a more specific topic.`))}</p></section>
     ${job?.results?.length ? feedSection('research', 'Search results', job.results, job.results[0]) : ''}`;
 }
 
 async function searchLessons(value) {
   const query = value.trim();
   if (!query) return;
+  F.query = query;
   const job = F.research = { query, pending: true };
   render();
   $('#lessonResearch')?.focus();
@@ -198,6 +201,8 @@ async function searchLessons(value) {
     job.pending = false;
     if (F.research === job && S.tab === 'feed') {
       render();
+      const cards = [...document.querySelectorAll('#feed-research .feed-card')];
+      if (M && !calm() && cards.length) M.animate(cards, { opacity: [0, 1], y: [10, 0] }, { ...SPRING, delay: M.stagger(.045) });
     }
   }
 }
@@ -231,20 +236,26 @@ async function copyFeedTranscript({ id }, button) {
 }
 
 function viewFeed() {
-  const research = researchView();
-  if (!F.data) return research + `<section class="card"><h1 class="title">Your learning feed</h1><p class="small">${esc(F.error || 'Finding your next lessons…')}</p>${F.error ? '<button class="btn" data-act="refreshFeed">Try again</button>' : ''}</section>`;
+  if (Q.has('search')) return researchView();
+  if (!F.data) return researchView() + `<section class="card"><h1 class="title">Your learning feed</h1><p class="small">${esc(F.error || 'Finding your next lessons…')}</p>${F.error ? '<button class="btn" data-act="refreshFeed">Try again</button>' : ''}</section>`;
   const data = F.data;
-  if (data.welcome?.needed) return research + welcomeView();
+  if (data.welcome?.needed) return researchView() + welcomeView();
+
   const total = data.resume.length + data.chapters.length + data.suggestions.length;
-  const first = data.resume[0] || data.chapters[0] || data.suggestions[0];
+  const featured = Q.has('feed') && !F.research && (data.resume[0] || data.chapters[0] || data.suggestions[0]);
   const scanning = data.checking || data.searching;
-  const count = total ? `${total} ${total === 1 ? 'lesson' : 'lessons'} ready to study` : '';
-  const activity = data.checking ? (total ? 'Checking transcripts for more lessons…' : 'Checking your first lessons…') : data.searching ? 'Finding lessons for your interests…' : '';
-  const status = [count, activity].filter(Boolean).join(' · ') || (data.pending ? 'More lessons are waiting to be checked.' : 'No transcript-verified lessons are ready.');
-  return `<header class="feed-heading"><div class="row between"><h1>Your learning feed</h1><div class="row">${data.more && !scanning ? '<button class="btn" data-act="expandFeed">Find more lessons</button>' : ''}<button class="btn" aria-expanded="${F.profile}" data-act="feedProfile">${F.profile ? 'Close interests' : 'Edit interests'}</button></div></div><p class="small feed-status" role="status">${status}</p>${interestView(data)}</header>` +
-    research + feedSection('saved', 'Saved for later', data.saved, null) +
-    feedSection('resume', 'Pick up where you left off', data.resume, first) + feedSection('chapters', 'Next chapters', data.chapters, first) + feedSection('suggestions', 'What to learn next', data.suggestions, first) +
-    (!total && !scanning && !data.saved.length ? `<section class="feed-welcome feed-welcome-retry"><p>${data.more ? 'Try another search or check a lesson you already have.' : 'Try another topic or add a video with captions.'}</p>${starterLinkForm()}</section>` : '');
+  const activity = data.checking ? 'Checking transcripts for more lessons…' : data.searching ? 'Finding lessons for your interests…' : '';
+  const status = activity || (total ? `${total} transcript-checked ${total === 1 ? 'lesson' : 'lessons'}` : data.pending ? 'More lessons are waiting to be checked.' : 'No transcript-verified lessons are ready.');
+  const other = items => items.filter(video => video !== featured);
+  const savedLink = data.saved.length ? '<button class="btn" data-act="jumpToSaved">Saved for later</button>' : '';
+
+  return `<header class="feed-heading"><div class="row between"><div><h1>Your learning feed</h1><p class="small feed-status" role="status">${status}</p></div>
+    <div class="row feed-home-actions">${savedLink}<button class="btn" aria-expanded="${F.profile}" data-act="feedProfile">${F.profile ? 'Close interests' : 'Edit interests'}</button></div></div></header>` +
+    researchView(interestView(data)) + (featured ? `<section class="feed-feature" aria-label="Featured lesson">${feedCard(featured, true)}</section>` : '') +
+    feedSection('saved', 'Saved for later', data.saved, null) + feedSection('resume', 'Keep watching', other(data.resume), null) +
+    feedSection('chapters', 'Next chapters', other(data.chapters), null) + feedSection('suggestions', 'Explore lessons', other(data.suggestions), null) +
+    (data.more && !scanning ? '<div class="feed-bottom"><button class="btn" data-act="expandFeed">Find more lessons</button></div>' : '') +
+    (!total && !scanning && !data.saved.length ? `<section class="feed-welcome feed-welcome-retry">${starterLinkForm()}</section>` : '');
 }
 
 function watchFeed({ id, time, playlist }) {
@@ -272,6 +283,12 @@ function feedFeedback(payload) {
 
 const feedActions = {
   refreshFeed: () => loadFeed(true),
+  searchInterest: ({ label }) => searchLessons(label),
+  jumpToSaved: () => {
+    const saved = $('#feed-saved');
+    saved?.focus({ preventScroll: true });
+    saved?.scrollIntoView({ behavior: calm() ? 'instant' : 'smooth', block: 'start' });
+  },
   copyFeedTranscript,
   retrySavedLesson: ({ id }) => changeSavedLesson(id, 'retry'),
   removeSavedLesson: ({ id }) => changeSavedLesson(id, 'remove'),

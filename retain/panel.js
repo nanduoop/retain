@@ -12,6 +12,20 @@ const DAYS = 60;
 const Q = new URLSearchParams(location.search);
 if (Q.get('theme')) document.documentElement.dataset.theme = Q.get('theme');
 if (Q.has('feed')) document.documentElement.classList.add('wide-feed');
+if (Q.has('search')) document.documentElement.classList.add('search-feed');
+
+if (Q.has('embed') && Q.has('feed')) {
+  window.addEventListener('message', event => {
+    if (event.origin === 'https://www.youtube.com' && event.source === window.parent &&
+        event.data?.type === 'retain-focus-lesson-search') $('#lessonResearch')?.focus();
+  });
+  if (Q.has('search')) document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      window.parent.postMessage({ type: 'retain-close-lesson-search' }, 'https://www.youtube.com');
+    }
+  });
+}
 
 const S = {
   tab: Q.has('settings') ? 'settings' : Q.has('feed') ? 'feed' : 'now',
@@ -908,4 +922,4 @@ function render() {
   const key = S.tab + (S.tab === 'tutor' ? (activePlan() && !S.tutor.form ? 'p' : 'f') : '') + (S.quiz ? 'q' : ''); moveInk(); if (key !== viewKey) { viewKey = key; enter(); }
 }
 
-Promise.all([loadAll(), loadNotes()]).then(() => { render(); loadFeed(S.tab === 'feed'); });
+Promise.all([loadAll(), loadNotes()]).then(() => { render(); if (!Q.has('search')) loadFeed(S.tab === 'feed'); });
