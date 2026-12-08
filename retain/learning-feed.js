@@ -109,6 +109,7 @@ function buildLearningFeed(data) {
   const cards = (v, why, type, topic = '') => ({
     id: v.id, title: data.pt?.[v.id] || v.title || v.id, channel: v.channel || '', len: v.len || v.dur || 0,
     why, type, playlist: v.playlist || '', time: 0,
+    track: v.track && v.track !== 'Inbox' ? topicName(v.track.replace(/^Plan: /, '')) : '',
     topic: topicName((v.track && v.track !== 'Inbox' ? v.track.replace(/^Plan: /, '') : topic || v.topic || '').split(' · ')[0]),
     goal: [topic, v.title !== v.id ? v.title : ''].filter(Boolean).join(' · ').slice(0, 220)
   });

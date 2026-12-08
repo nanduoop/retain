@@ -23,11 +23,16 @@ if (compactPanel) {
 if (Q.get('theme')) document.documentElement.dataset.theme = Q.get('theme');
 if (Q.has('feed')) document.documentElement.classList.add('wide-feed');
 if (Q.has('search')) document.documentElement.classList.add('search-feed');
+const minimalHome = Q.has('feed') && !Q.has('search');
+if (minimalHome) document.documentElement.classList.add('minimal-home');
 
 if (Q.has('embed') && Q.has('feed')) {
   window.addEventListener('message', event => {
     if (event.origin === 'https://www.youtube.com' && event.source === window.parent &&
-        event.data?.type === 'retain-focus-lesson-search') $('#lessonResearch')?.focus();
+        event.data?.type === 'retain-focus-lesson-search') {
+      $('#lessonResearch')?.focus();
+      if (Q.has('search')) pulseSearch();
+    }
   });
   if (Q.has('search')) document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
@@ -938,9 +943,16 @@ function render() {
   $('#view').innerHTML = S.tab === 'now' ? viewNow() : S.tab === 'feed' ? viewFeed() : S.tab === 'library' ? viewLibrary() : S.tab === 'review' ? viewReview() : S.tab === 'tutor' ? viewTutor() : S.tab === 'stats' ? viewStats() : viewSettings();
   if (S.tab === 'feed' && (selection || (Q.has('search') && !F.searchFocused))) {
     const search = $('#lessonResearch');
+    F.restoringSearchFocus = true;
     search?.focus();
+    F.restoringSearchFocus = false;
     if (selection) search?.setSelectionRange(...selection);
     F.searchFocused = true;
+  }
+  refreshSearchHint();
+  if (S.tab === 'feed' && minimalHome && !F.animatedOverview && $('.topic-stacks')) {
+    F.animatedOverview = true;
+    animateStackOverview();
   }
   const key = S.tab + (S.tab === 'tutor' ? (activePlan() && !S.tutor.form ? 'p' : 'f') : '') + (S.quiz ? 'q' : ''); moveInk(); if (key !== viewKey) { viewKey = key; enter(); }
 }
