@@ -14,7 +14,7 @@ if (Q.get('theme')) document.documentElement.dataset.theme = Q.get('theme');
 if (Q.has('feed')) document.documentElement.classList.add('wide-feed');
 
 const S = {
-  tab: Q.has('feed') ? 'feed' : 'now',
+  tab: Q.has('settings') ? 'settings' : Q.has('feed') ? 'feed' : 'now',
   settings: { provider: 'anthropic', key: '', model: 'claude-haiku-5-5', base: 'https://api.openai.com/v1', lang: 'simple English', goal: 30, auto_build: true, plain_thumbs: true, own_ai: 'chatgpt', style: '', mem_sync: false, ugly_on: true, ugly_instagram: true, ugly_facebook: true, ugly_x: true, ugly_tiktok: true, ugly_reddit: true, no_shorts: true, smart_titles: true, focus_on: false },
   tracks: ['Inbox'], lib: [], v: {}, w: {}, learningChoices: {}, days: {}, pt: {}, plans: [], planActive: null,
   tutor: { goal: '', level: 'beginner', mins: 30, form: false },
@@ -464,6 +464,7 @@ async function run(label, fn) {
 }
 
 const acts = {
+  ...releaseActions,
   ...noteActions,
   ...feedActions,
   ...recapActions,
@@ -871,7 +872,7 @@ function viewSettings() {
     <label class="chk"><input type="checkbox" data-set="focus_on"${s.focus_on ? ' checked' : ''}> Use my learning feed on YouTube Home and show a next lesson while I study</label>
     <label class="chk"><input type="checkbox" data-set="feed_discovery"${s.feed_discovery !== false ? ' checked' : ''}> Automatically find YouTube lessons for my top interests</label>
     <button class="btn pri" data-act="saveSettings" style="margin-top:6px">Save</button></div>
-    <div class="card"><h3>Your data</h3><p class="small" style="margin:0 0 8px">${S.bytes == null ? '' : 'Using ' + (S.bytes / 1048576).toFixed(2) + ' MB on this computer. '}Transcripts are kept for the latest 30 videos only. Everything is kept in this browser. Back it up or move it with a file. The API key is left out of the backup.</p><div class="row"><button class="btn" data-act="exportData">Export backup</button><label class="btn" style="margin:0;display:inline-block;color:var(--text)">Import backup<input id="importFile" type="file" accept="application/json" hidden></label></div></div>`;
+    ${viewReleaseSettings()}<div class="card"><h3>Your data</h3><p class="small" style="margin:0 0 8px">${S.bytes == null ? '' : 'Using ' + (S.bytes / 1048576).toFixed(2) + ' MB on this computer. '}Watch-page transcripts are kept for the latest 30 videos. Captions used to check lessons are stored locally so they can be copied from the feed. Everything is kept in this browser. Back it up or move it with a file. The API key is left out of the backup.</p><div class="row"><button class="btn" data-act="exportData">Export backup</button><label class="btn" style="margin:0;display:inline-block;color:var(--text)">Import backup<input id="importFile" type="file" accept="application/json" hidden></label></div></div>`;
 }
 
 // ---------- motion (the `motion` library, bundled as motion-lib.js) ----------
@@ -895,7 +896,15 @@ function render() {
   document.body.className = 'tab-' + S.tab;
   const fb = $('#focusBtn'); if (fb) { fb.textContent = S.settings.focus_on ? 'Learning feed on' : 'Learning feed off'; fb.classList.toggle('on', !!S.settings.focus_on); fb.setAttribute('aria-pressed', String(!!S.settings.focus_on)); }
   refreshActivity();
+  const active = document.activeElement;
+  const selection = active?.id === 'lessonResearch' ? [active.selectionStart, active.selectionEnd] : null;
   $('#view').innerHTML = S.tab === 'now' ? viewNow() : S.tab === 'feed' ? viewFeed() : S.tab === 'library' ? viewLibrary() : S.tab === 'review' ? viewReview() : S.tab === 'tutor' ? viewTutor() : S.tab === 'stats' ? viewStats() : viewSettings();
+  if (S.tab === 'feed' && (selection || (Q.has('search') && !F.searchFocused))) {
+    const search = $('#lessonResearch');
+    search?.focus();
+    if (selection) search?.setSelectionRange(...selection);
+    F.searchFocused = true;
+  }
   const key = S.tab + (S.tab === 'tutor' ? (activePlan() && !S.tutor.form ? 'p' : 'f') : '') + (S.quiz ? 'q' : ''); moveInk(); if (key !== viewKey) { viewKey = key; enter(); }
 }
 

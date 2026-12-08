@@ -1,0 +1,52 @@
+name: Release Retain for Chrome
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'retain/**'
+      - '.github/workflows/chrome-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: retain-chrome-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Validate and publish the Chrome ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' retain/manifest.json)
+          tag="chrome-v$version"
+          releases=$(gh api --paginate --jq '.[].tag_name' "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          if grep -Fxq "$tag" <<< "$releases"; then
+            echo "Retain for Chrome $version is already published."
+            exit 0
+          fi
+
+          latest=$(grep -E '^chrome-v[0-9]+[.][0-9]+[.][0-9]+$' <<< "$releases" | sort -V | tail -1 || true)
+          if [[ -n "$latest" ]] && [[ "$(printf '%s\n' "$tag" "$latest" | sort -V | tail -1)" != "$tag" ]]; then
+            echo "::error::Chrome extension version $version is older than the published version ${latest#chrome-v}."
+            exit 1
+          fi
+
+          while IFS= read -r -d '' file; do
+            node --check "$file"
+          done < <(find retain -name '*.js' -print0)
+          artifact="$RUNNER_TEMP/Retain-$version.zip"
+          git archive --format=zip --output="$artifact" HEAD:retain
+          unzip -tq "$artifact"
+          test "$(unzip -p "$artifact" manifest.json | jq -r .version)" = "$version"
+          gh release create "$tag" "$artifact" --target "$GITHUB_SHA" \
+            --title "Retain for Chrome $version" --generate-notes --latest

@@ -21,7 +21,7 @@ html.rt-study-home ytd-browse { visibility: hidden !important; }
 #retain-next a:hover strong { color: var(--rt-accent); text-decoration: underline; }
 #retain-next small { display: block; margin-top: 3px; color: var(--rt-sub); }
 #retain-next .rt-ready { display: block; margin-top: 10px; color: var(--rt-accent); }
-#retain-focus-btn { display: inline-flex; align-items: center; min-height: 36px; padding: 0 13px; margin-right: 8px; border: 1px solid var(--rt-line); border-radius: 18px; cursor: pointer; white-space: nowrap; font: 500 13px system-ui, sans-serif; color: var(--rt-text); background: var(--rt-bg); }
+#retain-search-btn, #retain-focus-btn { display: inline-flex; align-items: center; min-height: 36px; padding: 0 13px; margin-right: 8px; border: 1px solid var(--rt-line); border-radius: 18px; cursor: pointer; white-space: nowrap; font: 500 13px system-ui, sans-serif; color: var(--rt-text); background: var(--rt-bg); }
 #retain-focus-btn[aria-pressed="true"] { border-color: var(--rt-accent); }
 #retain-focus-btn.rt-floating { position: fixed; z-index: 2147483000; bottom: 16px; left: 16px; }
 html.rt-fs #retain-focus-btn.rt-floating { display: none; }
@@ -31,6 +31,9 @@ html.rt-fs #retain-focus-btn.rt-floating { display: none; }
 #retain-welcome button { font: 600 13px system-ui, sans-serif; padding: 8px 11px; border-radius: 18px; border: 1px solid var(--rt-line); background: var(--rt-bg); color: var(--rt-text); cursor: pointer; }
 #retain-welcome button:first-child { background: var(--rt-text); color: var(--rt-bg); }
 #retain-welcome button + button { margin-left: 4px; }
+@media (max-width: 800px) {
+  #retain-search-btn { max-width: 128px; white-space: normal; line-height: 1.08; }
+}
 html.rt-fs #retain-welcome { display: none; }
 `;
   const style = document.createElement('style');
@@ -57,6 +60,17 @@ html.rt-fs #retain-welcome { display: none; }
         apply();
       });
     }
+    let search = document.getElementById('retain-search-btn');
+    if (slot && !search) {
+      search = document.createElement('button');
+      search.id = 'retain-search-btn';
+      search.type = 'button';
+      search.textContent = 'What do you want to learn?';
+      search.addEventListener('click', () => {
+        chrome.runtime.sendMessage({ type: 'open-retain-feed', search: true }).catch(() => {});
+      });
+    }
+    if (slot && search && search.parentElement !== slot) slot.prepend(search);
     const parent = slot || document.body || root;
     if (button.parentElement !== parent) parent.prepend(button);
     button.classList.toggle('rt-floating', !slot);

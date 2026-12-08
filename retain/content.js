@@ -203,6 +203,62 @@
     if (ch['learning:' + cur.id]) cur.preference = ch['learning:' + cur.id].newValue;
   });
 
+  // Mount beside the watch actions, including on YouTube's in-page navigation.
+  let saveBar, saveButton, feedButton, saveStatus, buttonVideo, sentVideo;
+  let savedLessons = {};
+  function updateSaveButton() {
+    const id = location.pathname === '/watch' ? pageId() : null;
+    const host = id && document.querySelector('ytd-watch-metadata #top-level-buttons-computed, ytd-watch-metadata #actions, ytd-watch-metadata');
+    if (!host || EMBED) { saveBar?.remove(); buttonVideo = null; return; }
+    if (!saveBar) {
+      saveBar = document.createElement('div');
+      saveBar.id = 'retain-watch-actions';
+      saveBar.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:6px 8px;color:var(--yt-spec-text-primary)';
+      const button = label => {
+        const el = document.createElement('button');
+        el.type = 'button'; el.textContent = label;
+        el.style.cssText = 'font:500 13px Roboto,system-ui,sans-serif;border:1px solid var(--yt-spec-10-percent-layer,#8886);border-radius:20px;padding:8px 12px;background:var(--yt-spec-badge-chip-background,#8882);color:inherit;cursor:pointer';
+        saveBar.append(el);
+        return el;
+      };
+      saveButton = button('Save for later');
+      feedButton = button('View saved lessons');
+      feedButton.addEventListener('click', () => {
+        chrome.runtime.sendMessage({ type: 'open-retain-feed' }).catch(() => {});
+      });
+      saveStatus = document.createElement('span');
+      saveStatus.setAttribute('role', 'status');
+      saveStatus.style.fontSize = '12px';
+      saveBar.append(saveStatus);
+      saveButton.addEventListener('click', async () => {
+        const id = buttonVideo;
+        if (!id || id !== pageId() || sentVideo === id || savedLessons[id]) return;
+        sentVideo = id;
+        saveStatus.textContent = '';
+        updateSaveButton();
+        try {
+          const reply = await chrome.runtime.sendMessage({ type: 'saved-lesson', id, title: pageTitle(), channel: pageChannel(), duration: vid()?.duration });
+          if (!reply?.ok) throw new Error(reply?.error);
+          const data = await get('savedLessons');
+          savedLessons = data.savedLessons || {};
+          if (id === buttonVideo) saveStatus.textContent = 'Saved to Retain.';
+        } catch {
+          if (id === buttonVideo) saveStatus.textContent = 'Could not save. Try again.';
+        } finally {
+          if (sentVideo === id) sentVideo = null;
+          updateSaveButton();
+        }
+      });
+    }
+    if (id !== buttonVideo) saveStatus.textContent = '';
+    buttonVideo = id;
+    const saved = Boolean(savedLessons[id]), sending = sentVideo === id;
+    saveButton.textContent = saved ? 'Saved for later' : sending ? 'Saving…' : 'Save for later';
+    saveButton.disabled = saved || sending;
+    feedButton.hidden = !saved;
+    if (saveBar.parentElement !== host) host.append(saveBar);
+  }
+
   // ---- transcript ----
   // YouTube's caption URLs return empty without a player token, so the transcript is read
   // from YouTube's own "Show transcript" panel. Only possible on a youtube.com watch page.
@@ -272,6 +328,16 @@
       if (cur?.inLib && currentVerdict(cur) === 'yes') chrome.runtime.sendMessage({ type: 'lesson-recap', id: cur.id }).catch(() => {});
       tick(true);
     }, true);
-    timer = setInterval(tick, 1000);
+    if (!EMBED) {
+      get('savedLessons').then(data => { savedLessons = data.savedLessons || {}; updateSaveButton(); }).catch(() => {});
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes.savedLessons) {
+          savedLessons = changes.savedLessons.newValue || {};
+          updateSaveButton();
+        }
+      });
+      window.addEventListener('yt-navigate-finish', updateSaveButton);
+    }
+    timer = setInterval(() => { if (alive() && !EMBED) updateSaveButton(); tick(); }, 1000);
   }
 })();

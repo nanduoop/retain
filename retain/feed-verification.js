@@ -12,9 +12,19 @@ const READY_LESSONS_TARGET = 30;
 
 const transcriptReads = new Map();
 async function verificationTranscript(id, { allowPasted = false } = {}) {
-  const key = 'tx:' + id, source = 'tx-source:' + id, cached = await get([key, source]);
-  if (cached[key]?.length && (cached[source] === 'youtube' || allowPasted)) return cached[key];
-  if (!transcriptReads.has(id)) transcriptReads.set(id, readVideoTranscript(id).finally(() => transcriptReads.delete(id)));
+  const key = 'tx:' + id, source = 'tx-source:' + id, checked = 'checked-transcript:' + id;
+  const cached = await get([key, source, checked]);
+  if (cached[checked]?.length) return cached[checked];
+  const pasted = allowPasted && cached[key]?.length;
+  if (pasted && cached[source] !== 'youtube') return cached[key];
+  if (!transcriptReads.has(id)) {
+    const read = async () => {
+      const segs = cached[source] === 'youtube' && cached[key]?.length ? cached[key] : await readVideoTranscript(id);
+      if (segs.length) await set({ [checked]: segs });
+      return segs;
+    };
+    transcriptReads.set(id, read().finally(() => transcriptReads.delete(id)));
+  }
   return transcriptReads.get(id);
 }
 
