@@ -666,3 +666,55 @@ nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px
 .minimal-home #feed-research .feed-featured .feed-video-text strong { font-size: 15px; letter-spacing: normal; }
 
 .minimal-home .feed-track i { background: linear-gradient(90deg, #538aff, #eab968); }
+
+.native-search-output { display: grid; align-content: start; gap: 12px; }
+.native-search-output > .btn { justify-self: start; }
+.native-search-output > p { margin: 0; }
+.search-feed .native-search-output > p { min-height: 22px; }
+.minimal-home .topic-stacks, .stack-lessons { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.minimal-home .topic-stack, .compact-panel .topic-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 11px 0;
+  background: transparent;
+}
+.minimal-home .stack-cover {
+  grid-template-columns: minmax(82px, clamp(92px, 13vw, 176px)) minmax(0, 1fr);
+  gap: clamp(9px, 2vw, 24px);
+  align-items: center;
+}
+.minimal-home .stack-topic { justify-content: start; }
+.minimal-home .stack-topic strong { font-size: clamp(15px, 1.65vw, 20px); }
+.minimal-home .topic-stack .stack-play, .compact-panel .topic-stack .stack-play {
+  margin: 0;
+  align-self: center;
+  white-space: nowrap;
+}
+.stack-detail-heading { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.stack-rename { margin: 4px 0 8px; }
+.stack-rename label { margin-bottom: 5px; }
+.stack-rename input { flex: 1 1 155px; width: auto; }
+.stack-lessons .feed-card {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.wide-feed .stack-lessons .feed-card .feed-video {
+  display: grid;
+  grid-template-columns: minmax(82px, clamp(92px, 13vw, 176px)) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(9px, 2vw, 24px);
+  padding: 9px 0;
+}
+.stack-lessons .feed-card .compact-card-details { margin-inline: 0; }
+@media (max-width: 560px) {
+  .minimal-home .topic-stack, .compact-panel .topic-stack { grid-template-columns: minmax(0, 1fr); }
+  .minimal-home .topic-stack .stack-play, .compact-panel .topic-stack .stack-play { justify-self: end; }
+}

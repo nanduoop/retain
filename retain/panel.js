@@ -24,17 +24,11 @@ if (Q.get('theme')) document.documentElement.dataset.theme = Q.get('theme');
 if (Q.has('feed')) document.documentElement.classList.add('wide-feed');
 if (Q.has('search')) document.documentElement.classList.add('search-feed');
 const minimalHome = Q.has('feed') && !Q.has('search');
+const nativeYouTubeSearch = Q.has('embed') && Q.has('feed');
 if (minimalHome) document.documentElement.classList.add('minimal-home');
 
-if (Q.has('embed') && Q.has('feed')) {
-  window.addEventListener('message', event => {
-    if (event.origin === 'https://www.youtube.com' && event.source === window.parent &&
-        event.data?.type === 'retain-focus-lesson-search') {
-      $('#lessonResearch')?.focus();
-      if (Q.has('search')) pulseSearch();
-    }
-  });
-  if (Q.has('search')) document.addEventListener('keydown', event => {
+if (nativeYouTubeSearch && Q.has('search')) {
+  document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       event.preventDefault();
       window.parent.postMessage({ type: 'retain-close-lesson-search' }, 'https://www.youtube.com');
@@ -511,7 +505,16 @@ const acts = {
     if (!meta.title || !meta.channel) { try { const j = await (await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + n.id))).json(); meta.title = meta.title || j.title; meta.channel = meta.channel || j.author_name; } catch (e) {} }
     await addVideo(n.id, meta, S.draft.track || S.tracks[0]);
   }),
-  focus: async () => { S.settings.focus_on = !S.settings.focus_on; await set({ settings: S.settings }); render(); },
+  focus: async () => {
+    S.settings.focus_on = !S.settings.focus_on;
+    const enabled = S.settings.focus_on;
+    const tab = await currentPanelTab();
+    if (tab?.id && rtContext.site(tab.url).host === 'youtube.com') {
+      chrome.tabs.sendMessage(tab.id, { type: 'retain-show-focus-transition', enabled }, { frameId: 0 }).catch(() => {});
+    }
+    await set({ settings: S.settings });
+    render();
+  },
   countIt: () => run('Adding…', async () => {
     const n = S.now;
     const reply = await chrome.runtime.sendMessage({ type: 'override', id: n.id, learning: true });

@@ -408,3 +408,47 @@ async function researchLesson(value) {
     Number(b.proof.method === 'ai') - Number(a.proof.method === 'ai') || b.proof.times.length - a.proof.times.length || b.score - a.score);
   return { results: results.slice(0, 3), checked: checked.length };
 }
+
+// Share the latest native search within its tab. A stale response cannot replace a newer search.
+async function nativeLessonSearch(message, tabId) {
+  const key = 'native-lesson-search:' + tabId;
+  const storage = chrome.storage.session;
+  const read = async () => (await storage.get(key))[key] || null;
+  const change = fn => navigator.locks.request(key, fn);
+  if (message.action === 'read') return { tabId, search: await read() };
+  if (message.action === 'clear') {
+    await change(() => storage.remove(key));
+    return { ok: true };
+  }
+
+  const query = typeof message.query === 'string' ? message.query.trim().slice(0, 120) : '';
+  if (!query) throw new Error('Enter a topic you want to learn.');
+  const search = { id: crypto.randomUUID(), query, pending: true };
+  await change(() => storage.set({ [key]: search }));
+  let result;
+  try {
+    result = await researchLesson(query);
+  } catch (error) {
+    result = { error: error.message || 'Search was interrupted. Try again.' };
+  }
+  await change(async () => {
+    if ((await read())?.id === search.id) await storage.set({ [key]: { ...search, ...result, pending: false } });
+  });
+  return { ok: true };
+}
+
+chrome.tabs.onRemoved.addListener(tabId => {
+  const key = 'native-lesson-search:' + tabId;
+  navigator.locks.request(key, () => chrome.storage.session.remove(key)).catch(() => {});
+});
+
+async function renameFeedStack(key, value) {
+  const name = topicName(value);
+  if (typeof key !== 'string' || !key || key.length > 300 || !name) throw new Error('Enter a stack name.');
+  return navigator.locks.request('retain-stack-names', async () => {
+    const { feedStackNames = {} } = await get('feedStackNames');
+    const names = { ...feedStackNames, [key]: name };
+    await set({ feedStackNames: names });
+    return { names };
+  });
+}
