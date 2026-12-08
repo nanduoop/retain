@@ -215,8 +215,7 @@ chrome.runtime.onMessage.addListener((m, _s, send) => {
     return true;
   }
   if (m.type === 'open-retain-feed' && _s.url?.startsWith('https://www.youtube.com/')) {
-    const query = m.search ? '&search=1' : '';
-    chrome.tabs.create({ url: chrome.runtime.getURL('panel.html') + '?feed=1' + query }).then(() => send({ ok: true }), e => send({ error: e.message }));
+    chrome.tabs.create({ url: chrome.runtime.getURL('panel.html') + '?feed=1' }).then(() => send({ ok: true }), e => send({ error: e.message }));
     return true;
   }
   if (m.type === 'research-lesson' && _s.url?.startsWith(chrome.runtime.getURL(''))) {

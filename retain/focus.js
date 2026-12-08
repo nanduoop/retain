@@ -15,6 +15,12 @@ html[dark] { --rt-bg: #161512; --rt-text: #efe9dc; --rt-sub: #bdb6a5; --rt-line:
 html.rt-study-home ytd-browse { visibility: hidden !important; }
 #retain-home { position: fixed; z-index: 2020; inset: 56px 0 0 72px; width: calc(100% - 72px); height: calc(100% - 56px); border: 0; background: var(--rt-bg); }
 @media (max-width: 740px) { #retain-home { left: 0; width: 100%; } }
+#retain-lesson-search { position: fixed; inset: 74px 24px auto auto; margin: 0; width: min(680px, calc(100vw - 48px)); height: min(720px, calc(100dvh - 94px)); padding: 0; border: 1px solid var(--rt-line); border-radius: 20px; background: var(--rt-bg); color: var(--rt-text); box-shadow: 0 18px 70px #0006; overflow: hidden; }
+#retain-lesson-search::backdrop { background: #0007; }
+#retain-lesson-search iframe { width: 100%; height: 100%; display: block; border: 0; }
+#retain-close-search { position: absolute; z-index: 1; top: 14px; right: 16px; background: var(--rt-bg); color: var(--rt-text); border: 1px solid var(--rt-line); border-radius: 999px; padding: 6px 12px; font: 500 13px system-ui, sans-serif; cursor: pointer; }
+html.rt-study-home { overflow: hidden; }
+@media (max-width: 600px) { #retain-lesson-search { inset-inline: 8px; width: auto; } }
 #retain-next { padding: 15px 16px; margin-bottom: 16px; border: 1px solid var(--rt-line); border-radius: 12px; background: var(--rt-bg); color: var(--rt-text); font: 14px/1.45 system-ui, sans-serif; }
 #retain-next h2 { margin: 0 0 8px; font: 600 19px/1.2 Georgia, serif; }
 #retain-next a { display: block; color: var(--rt-text); text-decoration: none; }
@@ -42,6 +48,11 @@ html.rt-fs #retain-welcome { display: none; }
   let settings = {}, requested = '', next = null, loading = false, finished = false;
   let sequence = 0, lastLayout = '', mountedChapter = null;
   let welcomePrompt = false, welcomeRequest = 0;
+  const extensionOrigin = 'chrome-extension://' + chrome.runtime.id;
+  let lessonDialog;
+  let lessonFrame;
+  let searchTrigger;
+  let searchPage;
   const watchId = () => location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null;
 
   function renderSwitch(root) {
@@ -66,9 +77,8 @@ html.rt-fs #retain-welcome { display: none; }
       search.id = 'retain-search-btn';
       search.type = 'button';
       search.textContent = 'What do you want to learn?';
-      search.addEventListener('click', () => {
-        chrome.runtime.sendMessage({ type: 'open-retain-feed', search: true }).catch(() => {});
-      });
+      search.setAttribute('aria-haspopup', 'dialog');
+      search.addEventListener('click', () => openLessonSearch(search));
     }
     if (slot && search && search.parentElement !== slot) slot.prepend(search);
     const parent = slot || document.body || root;
@@ -79,6 +89,51 @@ html.rt-fs #retain-welcome { display: none; }
     const label = settings.focus_on ? (location.pathname === '/' ? 'YouTube Home' : 'Learning feed on') : 'Learning feed';
     if (button.textContent !== label) button.textContent = label;
   }
+
+  function focusLessonSearch(frame) {
+    frame.contentWindow?.focus();
+    frame.contentWindow?.postMessage({ type: 'retain-focus-lesson-search' }, extensionOrigin);
+  }
+
+  function openLessonSearch(trigger) {
+    const home = document.getElementById('retain-home');
+    if (home) {
+      focusLessonSearch(home);
+      return;
+    }
+    if (!lessonDialog) {
+      lessonDialog = document.createElement('dialog');
+      lessonDialog.id = 'retain-lesson-search';
+      lessonDialog.setAttribute('aria-label', 'Search for a lesson');
+      const close = document.createElement('button');
+      close.id = 'retain-close-search';
+      close.type = 'button';
+      close.textContent = 'Close';
+      close.addEventListener('click', () => lessonDialog.close());
+      lessonFrame = document.createElement('iframe');
+      lessonFrame.title = 'Retain lesson search';
+      lessonFrame.allow = 'clipboard-write';
+      lessonFrame.addEventListener('load', () => { if (lessonDialog.open) focusLessonSearch(lessonFrame); });
+      lessonDialog.append(close, lessonFrame);
+      lessonDialog.addEventListener('click', event => {
+        if (event.target === lessonDialog) lessonDialog.close();
+      });
+      lessonDialog.addEventListener('close', () => searchTrigger?.focus({ preventScroll: true }));
+      document.body.appendChild(lessonDialog);
+    }
+    searchTrigger = trigger;
+    searchPage = location.href;
+    const theme = document.documentElement.hasAttribute('dark') ? 'dark' : 'light';
+    const src = chrome.runtime.getURL('panel.html') + '?embed=1&feed=1&search=1&theme=' + theme;
+    lessonDialog.showModal();
+    if (lessonFrame.src === src) focusLessonSearch(lessonFrame);
+    else lessonFrame.src = src;
+  }
+
+  window.addEventListener('message', event => {
+    if (event.origin === extensionOrigin && event.source === lessonFrame?.contentWindow &&
+        event.data?.type === 'retain-close-lesson-search' && lessonDialog.open) lessonDialog.close();
+  });
 
   function renderHome(root) {
     let frame = document.getElementById('retain-home');
@@ -170,6 +225,7 @@ html.rt-fs #retain-welcome { display: none; }
     const styleText = FEED_CSS + (settings.no_shorts !== false ? SHORTS_CSS : '');
     if (style.textContent !== styleText) style.textContent = styleText;
     if (!style.isConnected) root.appendChild(style);
+    if (lessonDialog?.open && location.href !== searchPage) lessonDialog.close();
     const path = location.pathname;
     if (settings.no_shorts !== false) {
       const short = /^\/shorts\/([\w-]{11})/.exec(path);

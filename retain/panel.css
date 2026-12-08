@@ -423,3 +423,56 @@ nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px
 #releasePrompt[hidden] { display: none; }
 #releasePrompt .btn { text-decoration: none; }
 #releaseSettings .row { margin-top: 8px; }
+
+/* Wide learning feed and the search dialog inside YouTube. */
+.wide-feed {
+  --lesson-accent: #086451;
+  --lesson-tint: #e6f2eb;
+}
+.wide-feed[data-theme="dark"] {
+  --lesson-accent: #a2ddc6;
+  --lesson-tint: #202f2a;
+}
+@media (prefers-color-scheme: dark) {
+  .wide-feed:not([data-theme="light"]) { --lesson-accent: #a2ddc6; --lesson-tint: #202f2a; }
+}
+.wide-feed #view { max-width: 1300px; gap: 18px; padding-top: 3px; }
+.wide-feed .feed-heading { padding: 24px 0 0; }
+.wide-feed .feed-heading h1 { font: 720 clamp(24px, 3vw, 36px)/1.12 system-ui, sans-serif; letter-spacing: -.035em; }
+.wide-feed .feed-status { margin-top: 5px; }
+.feed-search-field { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.feed-search-field input { min-height: 42px; }
+.wide-feed .feed-research { margin: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--lesson-tint); padding: clamp(16px, 3vw, 27px); }
+.wide-feed .feed-research label { font: 690 clamp(20px, 3vw, 29px)/1.18 system-ui, sans-serif; letter-spacing: -.025em; }
+.wide-feed .feed-search-field input { background: var(--bg); border-radius: 10px; }
+.wide-feed .feed-search-field .pri { background: var(--lesson-accent); border-color: var(--lesson-accent); color: var(--bg); }
+.wide-feed .feed-search-status { margin-top: 10px; }
+.feed-interests .btn { padding: 4px 9px; color: var(--lesson-accent, var(--text)); font-size: 12px; }
+.wide-feed .feed-section { padding: 14px 0 5px; margin: 0; }
+.wide-feed .feed-section h2 { font: 675 clamp(17px, 2vw, 23px)/1.25 system-ui, sans-serif; letter-spacing: -.02em; }
+.wide-feed .feed-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 14px; }
+.wide-feed .feed-card { border-radius: 14px; }
+.wide-feed .feed-card .feed-video { padding: 9px 9px 12px; }
+.wide-feed .feed-thumb { border-radius: 9px; }
+.wide-feed .feed-video-text { padding-inline: 5px; }
+.wide-feed .feed-video-text strong { font-weight: 675; }
+.feed-duration { position: absolute; inset: auto 6px 6px auto; border-radius: 4px; padding: 1px 5px; background: #111d; color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; }
+.wide-feed .feed-research :is(input,button):focus-visible { outline-color: var(--lesson-accent); }
+.feed-watch-label { width: fit-content; margin-top: 7px; border-radius: 999px; background: var(--lesson-tint); color: var(--lesson-accent); padding: 6px 11px; font-weight: 650; }
+.feed-feature-label { color: var(--lesson-accent, var(--accent)); font-size: 12px; font-weight: 690; }
+.wide-feed .feed-featured .feed-video { display: grid; grid-template-columns: minmax(0, min(49%, 430px)) minmax(0, 1fr); gap: clamp(12px, 3vw, 30px); padding: 14px; align-items: center; }
+.wide-feed .feed-featured .feed-video-text strong { font-size: clamp(20px, 3.2vw, 34px); letter-spacing: -.03em; }
+.wide-feed .feed-featured { border-color: color-mix(in srgb, var(--lesson-accent) 42%, var(--line)); }
+.wide-feed .feed-evidence { border-color: var(--lesson-accent); }
+.wide-feed .feed-actions { gap: 6px; }
+.wide-feed .feed-actions [data-act="copyFeedTranscript"] { color: var(--lesson-accent); }
+#feed-saved { scroll-margin-top: 12px; }
+.wide-feed #feed-research .feed-featured { grid-column: 1 / -1; }
+.wide-feed .feed-bottom { padding: 0 0 18px; }
+.search-feed #view { padding: 47px clamp(13px, 4vw, 26px) 24px; }
+.search-feed .feed-research { background: var(--bg); border: 0; padding: 0; }
+.search-feed #feed-research .feed-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.search-feed #feed-research .feed-featured .feed-video-text strong { font-size: clamp(17px, 3.6vw, 25px); }
+@media (max-width: 530px) {
+  .wide-feed .feed-featured .feed-video, .search-feed #feed-research .feed-featured .feed-video { grid-template-columns: 1fr; gap: 9px; }
+}

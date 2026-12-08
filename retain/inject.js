@@ -6,7 +6,7 @@
   const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
   function target() {
     if (HT) return /^\/watch\//.test(location.pathname) ? document.querySelector('#upnext') : null;
-    return location.pathname === '/watch' ? document.querySelector('#secondary-inner') || document.querySelector('#secondary') : null;
+    return location.pathname === '/watch' ? (document.querySelector('ytd-watch-flexy #secondary') || document.querySelector('#secondary, #secondary-inner')) : null;
   }
   function isDark() {
     if (document.documentElement.hasAttribute('dark')) return true;
@@ -18,7 +18,13 @@
     const t = target(); let f = document.getElementById(ID);
     if (!t) { if (f) f.remove(); return; }
     const theme = isDark() ? 'dark' : 'light';
-    if (f && f.parentElement === t && f.dataset.theme === theme) return;
+    if (f && f.parentElement === t && f.dataset.theme === theme) {
+      if (!HT && t.firstElementChild !== f) {
+        if (t.moveBefore) t.moveBefore(f, t.firstElementChild);
+        else t.prepend(f);
+      }
+      return;
+    }
     if (f) f.remove();
     f = document.createElement('iframe');
     f.id = ID; f.dataset.theme = theme; f.title = 'Retain'; f.allow = 'clipboard-write';
