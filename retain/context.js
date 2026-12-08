@@ -59,6 +59,7 @@
     ['Motion design', /\b(motion design|motion graphics|animation|blender|touchdesigner|unreal engine)\b/i],
     ['AI agents', /\b(ai agents?|agentic|mcp server|model context protocol|rag pipeline|llm agent)\b/i],
     ['Machine learning', /\b(machine learning|deep learning|neural networks?|transformers?|pytorch|tensorflow|llm|chatgpt)\b/i],
+    ['Git & GitHub', /\b(github|gitlab|git|version control)\b/i],
     ['Web development', /\b(web development|javascript|typescript|react|next\.js|css|html|frontend|backend)\b/i],
     ['Python', /\b(python|django|fastapi|flask)\b/i],
     ['Data analysis', /\b(data analysis|data science|sql|pandas|statistics|excel|power bi)\b/i],

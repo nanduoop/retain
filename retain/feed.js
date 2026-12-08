@@ -1,5 +1,5 @@
 // Panel views for the learning feed and the activity in the current tab.
-const F = { data: null, error: '', timer: null, visible: {}, profile: false, draft: '', starters: [], starterTopic: '', starterLink: '', audio: null, context: null, revision: 0, query: '', research: null };
+const F = { data: null, error: '', timer: null, profile: false, draft: '', starters: [], starterTopic: '', starterLink: '', audio: null, context: null, revision: 0, query: '', research: null };
 const visibleFeedState = data => data && JSON.stringify([data.saved, data.resume, data.chapters, data.suggestions, data.interests, data.welcome, data.checking, data.searching, data.more, !!data.pending, !!data.explore.length]);
 const starterTopics = ['AI automation', 'Video editing', 'Photography', 'Web development', 'Design', 'Language learning'];
 
@@ -106,7 +106,7 @@ const savedLessonStatus = {
 function feedCard(v, primary = false) {
   const details = v.type === 'resume' ? `Resume at ${clock(v.time)} · ${v.progress}% covered` : [v.channel, v.len && dur(v.len)].filter(Boolean).join(' · ');
   const button = (action, label) => `<button class="btn" data-act="${action}" data-id="${v.id}">${label}</button>`;
-  const saved = v.type === 'saved';
+  const saved = v.type === 'saved' || v.savedToStack;
   const suggestion = v.type === 'suggestion';
   const research = v.type === 'research';
   const canCopy = v.proof || v.hasTranscript || (saved && ['ready', 'needs-ai', 'no-takeaways'].includes(v.status));
@@ -130,15 +130,13 @@ function feedCard(v, primary = false) {
   return `<article class="feed-card${primary ? ' feed-primary' : ''}${featured ? ' feed-featured' : ''}">
     <button class="feed-video" data-act="watchFeed" data-id="${v.id}" data-time="${v.time || 0}" data-playlist="${esc(v.playlist)}">
       <span class="feed-thumb"><img src="https://i.ytimg.com/vi/${v.id}/mqdefault.jpg" alt="" loading="${featured ? 'eager' : 'lazy'}">${v.len ? `<span class="feed-duration">${clock(v.len)}</span>` : ''}${v.type === 'resume' ? `<span class="feed-track"><i style="width:${v.progress}%"></i></span>` : ''}</span>
-      <span class="feed-video-text">${primary ? `<span class="feed-feature-label">${lead}</span>` : ''}<strong>${esc(v.title)}</strong>${details ? `<span class="small">${esc(details)}</span>` : ''}${!compactPanel && (v.topic || v.why) ? `<span class="small feed-why">${esc(v.topic || v.why)}</span>` : ''}${featured ? `<span class="feed-watch-label">${v.type === 'resume' ? 'Resume lesson' : 'Watch lesson'}</span>` : ''}</span>
+      <span class="feed-video-text">${primary ? `<span class="feed-feature-label">${lead}</span>` : ''}<strong>${esc(v.title)}</strong>${saved ? '<span class="small">Saved for later</span>' : ''}${details ? `<span class="small">${esc(details)}</span>` : ''}${!compactPanel && (v.topic || v.why) ? `<span class="small feed-why">${esc(v.topic || v.why)}</span>` : ''}${featured ? `<span class="feed-watch-label">${v.type === 'resume' ? 'Resume lesson' : 'Watch lesson'}</span>` : ''}</span>
     </button>${extra}</article>`;
 }
 
-function feedSection(section, title, items, first) {
-  if (!items.length) return '';
-  const page = compactPanel ? 5 : Q.has('feed') ? (section === 'suggestions' ? 18 : 12) : 8;
-  const limit = F.visible[section] || page;
-  return `<section class="feed-section" id="feed-${section}" tabindex="-1">${title ? `<div class="row between"><h2>${title}</h2>${items.length > limit ? `<span class="small">${items.length} lessons</span>` : ''}</div>` : ''}<div class="feed-grid">${items.slice(0, limit).map(v => feedCard(v, v === first)).join('')}</div>${items.length > limit ? `<button class="btn feed-more" data-act="moreFeedCards" data-section="${section}" data-limit="${limit + page}">Show ${Math.min(page, items.length - limit)} more</button>` : ''}</section>`;
+function researchResults(items) {
+  return `<section class="feed-section" id="feed-research"><h2>Search results</h2>
+    <div class="feed-grid">${items.map((video, index) => feedCard(video, index === 0)).join('')}</div></section>`;
 }
 
 function interestView(data) {
@@ -184,7 +182,7 @@ function researchView(interests = '') {
   return `<section class="feed-research"><form data-feed-form="research"><label for="lessonResearch">What do you want to learn?</label>
     <div class="feed-search-field"><input id="lessonResearch" name="query" type="search" maxlength="120" required placeholder="e.g. How to color grade in DaVinci Resolve" value="${esc(F.query)}"><button class="btn pri" type="submit">Search lessons</button></div>
     </form>${interests}<p class="small feed-search-status" role="status">${!job ? 'Retain looks for videos that teach your topic and checks their transcripts.' : job.pending ? `Searching YouTube and checking transcripts for “${esc(job.query)}”…` : esc(job.error || (job.results.length ? `Checked ${job.checked} ${job.checked === 1 ? 'video' : 'videos'} for “${job.query}”.` : `No transcript-verified lesson found for “${job.query}”. Try a more specific topic.`))}</p></section>
-    ${job?.results?.length ? feedSection('research', 'Search results', job.results, job.results[0]) : ''}`;
+    ${job?.results?.length ? researchResults(job.results) : ''}`;
 }
 
 async function searchLessons(value) {
@@ -238,24 +236,97 @@ async function copyFeedTranscript({ id }, button) {
   }
 }
 
+function stackKey(value) {
+  return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
+}
+
+function lessonStacks(data) {
+  const topics = data.interests.filter(item => item.state !== 'muted').map(({ label }) => ({ label, key: stackKey(label) }))
+    .filter(topic => topic.key).sort((a, b) => b.key.length - a.key.length);
+  const lessons = new Map();
+  for (const video of [...data.resume, ...data.chapters, ...data.saved, ...data.suggestions]) {
+    const existing = lessons.get(video.id);
+    if (existing) {
+      existing.kinds.add(video.type);
+      existing.video = { ...video, ...existing.video, topic: existing.video.topic || video.topic };
+    } else {
+      lessons.set(video.id, { video, kinds: new Set([video.type]) });
+    }
+  }
+  const groups = new Map();
+  for (const { video, kinds } of lessons.values()) {
+    const title = ' ' + stackKey(video.title) + ' ';
+    const topic = video.topic || '';
+    const matched = topics.find(item => title.includes(' ' + item.key + ' '));
+    const label = rtContext.infer(topic) || topic || (matched && (rtContext.infer(matched.label) || matched.label)) ||
+      rtContext.infer(video.title) || 'Other lessons';
+    const key = stackKey(label) || 'other lessons';
+    const group = groups.get(key) || { key, label, videos: [], kinds: new Set() };
+    group.videos.push(kinds.has('saved') ? { ...video, savedToStack: true } : video);
+    for (const kind of kinds) group.kinds.add(kind);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+const stackFilters = [
+  { id: 'all', label: 'All topics' },
+  { id: 'continue', label: 'Continue', kinds: ['resume', 'chapter'], empty: 'Lessons you start watching and upcoming chapters appear here.' },
+  { id: 'saved', label: 'Saved', kinds: ['saved'], empty: 'Save a video below its YouTube title to add it to a stack.' },
+  { id: 'discover', label: 'Discover', kinds: ['suggestion'], empty: 'Search for a topic to find lessons for a new stack.' }
+];
+
+function stackCount(group) {
+  return group.videos.length + (group.videos.length === 1 ? ' lesson' : ' lessons');
+}
+
+function stackCover(group) {
+  const video = group.videos[0];
+  const resume = video.type === 'resume' || video.time > 0;
+  return `<article class="topic-stack${group.videos.length > 1 ? ' has-layers' : ''}">
+    <button class="stack-cover" data-act="openStack" data-key="${esc(group.key)}" aria-label="Open ${esc(group.label)}, ${stackCount(group)}">
+      <span class="stack-poster"><img src="https://i.ytimg.com/vi/${video.id}/mqdefault.jpg" alt="" loading="lazy">${resume ? `<span class="feed-track"><i style="width:${video.progress || 0}%"></i></span>` : ''}</span>
+      <span class="stack-cover-text"><span class="stack-topic"><strong>${esc(group.label)}</strong><span class="small">${stackCount(group)}</span></span>
+        <span class="stack-title">${esc(video.title)}</span></span>
+    </button>
+    <button class="btn stack-play" data-act="watchFeed" data-id="${video.id}" data-time="${video.time || 0}" data-playlist="${esc(video.playlist)}">${resume ? 'Resume at ' + clock(video.time) : 'Watch lesson'}</button>
+  </article>`;
+}
+
+function stackOverview(groups, data) {
+  const filter = stackFilters.find(item => item.id === F.stackFilter) || stackFilters[0];
+  const visible = groups.filter(group => !filter.kinds || filter.kinds.some(kind => group.kinds.has(kind)));
+  const limit = F.stackLimit || (compactPanel ? 6 : 12);
+  const filters = `<div class="compact-feed-filters stack-filters" role="group" aria-label="Filter topic stacks">${stackFilters.map(item =>
+    `<button type="button" data-act="filterStacks" data-section="${item.id}" aria-pressed="${item === filter}">${item.label}</button>`).join('')}</div>`;
+  const controls = compactPanel && filter.id === 'discover'
+    ? `<div class="compact-interests"><button class="btn" data-act="feedProfile" aria-expanded="${F.profile}">${F.profile ? 'Close interests' : 'Edit interests'}</button>${F.profile ? interestView(data) : ''}</div>` : '';
+  const busy = data.checking || data.searching;
+  const empty = busy ? 'Checking transcripts for more lessons…' : filter.empty || 'Search for a topic or save a lesson to start a stack.';
+  return filters + controls +
+    (visible.length ? `<section class="topic-stacks" aria-label="Topic stacks">${visible.slice(0, limit).map(stackCover).join('')}</section>` :
+      `<p class="small compact-empty" role="status">${empty}</p>`) +
+    (visible.length > limit ? '<div><button class="btn" data-act="moreStacks">Show more topics</button></div>' : '') +
+    (!busy && data.more && (filter.id === 'all' || filter.id === 'discover') ? '<div class="feed-bottom"><button class="btn" data-act="expandFeed">Find more lessons</button></div>' : '');
+}
+
+function stackDetail(group) {
+  return `<div class="stack-details">
+    <button class="btn stack-back" data-act="backFromStack">All topic stacks</button>
+    <header class="stack-detail-heading"><h1 id="stackTitle" tabindex="-1">${esc(group.label)}</h1><p class="small">${stackCount(group)}</p></header>
+    <section class="stack-lessons" aria-labelledby="stackTitle">${group.videos.map((video, index) => feedCard(video, index === 0)).join('')}</section>
+  </div>`;
+}
+
 function viewCompactFeed() {
   const heading = `<header class="compact-feed-heading"><h1>Learning feed</h1><button class="btn" data-act="compactSearch">${F.compactSearch ? 'Back to feed' : 'Search lessons'}</button></header>`;
   if (F.compactSearch) return heading + researchView();
   const data = F.data;
   if (!data) return heading + `<p class="small" role="status">${esc(F.error || 'Loading lessons…')}</p>`;
   if (data.welcome?.needed) return heading + welcomeView();
-  const sections = [
-    { id: 'continue', label: 'Continue', items: [...data.resume, ...data.chapters], empty: 'Watched lessons and next chapters appear here.' },
-    { id: 'saved', label: 'Saved', items: data.saved, empty: 'Save a video below its YouTube title to find it here.' },
-    { id: 'discover', label: 'Discover', items: data.suggestions, empty: data.checking || data.searching ? 'Checking transcripts for new lessons…' : 'Search for a topic to find new lessons.' }
-  ];
-  const section = sections.find(item => item.id === F.compactSection) || sections.find(item => item.items.length) || sections[2];
-  const filters = `<div class="compact-feed-filters" role="group" aria-label="Lesson sections">${sections.map(item =>
-    `<button type="button" data-act="compactSection" data-section="${item.id}" aria-pressed="${item === section}">${item.label}</button>`).join('')}</div>`;
-  const interests = section.id === 'discover' ? `<div class="compact-interests"><button class="btn" data-act="feedProfile" aria-expanded="${F.profile}">${F.profile ? 'Close interests' : 'Edit interests'}</button>${F.profile ? interestView(data) : ''}</div>` : '';
-  return heading + filters + interests +
-    (feedSection(section.id, '', section.items, null) || `<p class="small compact-empty">${section.empty}</p>`) +
-    (section.id === 'discover' && data.more && !data.checking && !data.searching ? '<button class="btn" data-act="expandFeed">Find more lessons</button>' : '');
+  const groups = lessonStacks(data);
+  const selected = groups.find(group => group.key === F.stack);
+  return selected ? stackDetail(selected) : heading + stackOverview(groups, data);
 }
 
 function viewFeed() {
@@ -264,22 +335,12 @@ function viewFeed() {
   if (!F.data) return researchView() + `<section class="card"><h1 class="title">Your learning feed</h1><p class="small">${esc(F.error || 'Finding your next lessons…')}</p>${F.error ? '<button class="btn" data-act="refreshFeed">Try again</button>' : ''}</section>`;
   const data = F.data;
   if (data.welcome?.needed) return researchView() + welcomeView();
-
-  const total = data.resume.length + data.chapters.length + data.suggestions.length;
-  const featured = Q.has('feed') && !F.research && (data.resume[0] || data.chapters[0] || data.suggestions[0]);
-  const scanning = data.checking || data.searching;
-  const activity = data.checking ? 'Checking transcripts for more lessons…' : data.searching ? 'Finding lessons for your interests…' : '';
-  const status = activity || (total ? `${total} transcript-checked ${total === 1 ? 'lesson' : 'lessons'}` : data.pending ? 'More lessons are waiting to be checked.' : 'No transcript-verified lessons are ready.');
-  const other = items => items.filter(video => video !== featured);
-  const savedLink = data.saved.length ? '<button class="btn" data-act="jumpToSaved">Saved for later</button>' : '';
-
-  return `<header class="feed-heading"><div class="row between"><div><h1>Your learning feed</h1><p class="small feed-status" role="status">${status}</p></div>
-    <div class="row feed-home-actions">${savedLink}<button class="btn" aria-expanded="${F.profile}" data-act="feedProfile">${F.profile ? 'Close interests' : 'Edit interests'}</button></div></div></header>` +
-    researchView(interestView(data)) + (featured ? `<section class="feed-feature" aria-label="Featured lesson">${feedCard(featured, true)}</section>` : '') +
-    feedSection('saved', 'Saved for later', data.saved, null) + feedSection('resume', 'Keep watching', other(data.resume), null) +
-    feedSection('chapters', 'Next chapters', other(data.chapters), null) + feedSection('suggestions', 'Explore lessons', other(data.suggestions), null) +
-    (data.more && !scanning ? '<div class="feed-bottom"><button class="btn" data-act="expandFeed">Find more lessons</button></div>' : '') +
-    (!total && !scanning && !data.saved.length ? `<section class="feed-welcome feed-welcome-retry">${starterLinkForm()}</section>` : '');
+  const groups = lessonStacks(data);
+  const selected = groups.find(group => group.key === F.stack);
+  if (selected) return stackDetail(selected);
+  return `<header class="feed-heading"><div class="row between"><h1>Your learning feed</h1>
+    <button class="btn" aria-expanded="${F.profile}" data-act="feedProfile">${F.profile ? 'Close interests' : 'Edit interests'}</button></div></header>` +
+    researchView(interestView(data)) + stackOverview(groups, data);
 }
 
 function watchFeed({ id, time, playlist }) {
@@ -317,22 +378,31 @@ const feedActions = {
     if (F.compactSearch) $('#lessonResearch')?.focus();
     else $('[data-act="compactSearch"]')?.focus();
   },
-  compactSection: ({ section }) => {
-    F.compactSection = section;
+  filterStacks: ({ section }) => {
+    F.stackFilter = section;
+    F.stackLimit = 0;
     render();
-    $(`[data-act="compactSection"][data-section="${section}"]`)?.focus();
+    $(`[data-act="filterStacks"][data-section="${section}"]`)?.focus();
   },
-  searchInterest: ({ label }) => searchLessons(label),
-  jumpToSaved: () => {
-    const saved = $('#feed-saved');
-    saved?.focus({ preventScroll: true });
-    saved?.scrollIntoView({ behavior: calm() ? 'instant' : 'smooth', block: 'start' });
+  moreStacks: () => { F.stackLimit = (F.stackLimit || (compactPanel ? 6 : 12)) + 12; render(); },
+  openStack: ({ key }) => {
+    F.stack = key;
+    F.stackScroll = window.scrollY;
+    render();
+    window.scrollTo(0, 0);
+    $('#stackTitle')?.focus({ preventScroll: true });
+  },
+  backFromStack: () => {
+    const key = F.stack;
+    F.stack = '';
+    render();
+    window.scrollTo(0, F.stackScroll || 0);
+    [...document.querySelectorAll('[data-act="openStack"]')].find(button => button.dataset.key === key)?.focus({ preventScroll: true });
   },
   copyFeedTranscript,
   retrySavedLesson: ({ id }) => changeSavedLesson(id, 'retry'),
   removeSavedLesson: ({ id }) => changeSavedLesson(id, 'remove'),
   expandFeed: () => loadFeed(true, true),
-  moreFeedCards: d => { F.visible[d.section] = Number(d.limit); render(); },
   toggleStarterTopic: ({ label }) => {
     F.starters = F.starters.includes(label) ? F.starters.filter(topic => topic !== label) : [...F.starters, label];
     render();
