@@ -39,10 +39,13 @@
     return { kind: group?.[0] || (reference ? 'reference' : 'other'), label: group?.[1] || (reference ? 'Reference' : 'Website'), known: !!group, host: host.replace(/^www\./, ''), id, embedded: host === 'hackertube.org' && url.pathname.startsWith('/watch/'), shorts: host === 'www.youtube.com' && url.pathname.startsWith('/shorts/') };
   }
 
-  function video({ title = '', category = '', channel = '' } = {}) {
+  function video({ title = '', category = '', channel = '', desc = '', artist = false } = {}) {
     const cat = category.replace(/&amp;/g, '&').trim();
     const teaching = lessonTitle.test(title);
-    if (musicTitle.test(title) || (!teaching && (/^music$/i.test(cat) || /(?:vevo| - topic)$/i.test(channel.trim())))) return 'music';
+    const titleTrack = /^[^-–—|]+\s[-–—]\s.+\((?:official video|live performance|official visuali[sz]er)\)\s*$/i.test(title);
+    const catalogTrack = /^\s*provided to youtube by\b/i.test(desc) || /(?:vevo| - topic)$/i.test(channel.trim());
+    if (!teaching && !entertainmentTitle.test(title) &&
+        (musicTitle.test(title) || titleTrack || catalogTrack || artist || /^music$/i.test(cat))) return 'music';
     if (entertainment({ title, channel })) return 'entertainment';
     if (!teaching && (/^news & politics$/i.test(cat) || /\b(breaking news|news bulletin|news update)\b/i.test(title))) return 'news';
     if (!teaching && (/^gaming$/i.test(cat) || /\b(gameplay|let's play)\b/i.test(title))) return 'gaming';

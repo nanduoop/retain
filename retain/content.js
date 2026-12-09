@@ -26,6 +26,14 @@
     const t = document.title.replace(/^\(\d+\)\s*/, '').replace(/ - YouTube$/, '');
     return t && t !== 'YouTube' ? t : (document.querySelector('.ytp-title-link')?.textContent || '').trim();
   };
+  let playerMeta;
+  document.addEventListener('retain-player-metadata', event => {
+    if (typeof event.detail !== 'string' || event.detail.length > 2000) return;
+    try {
+      const data = JSON.parse(event.detail);
+      if (data.id === pageId() && ['title', 'channel', 'category', 'description'].every(key => typeof data[key] === 'string')) playerMeta = data;
+    } catch { /* Ignore malformed metadata. */ }
+  });
   const pageChannel = () => (document.querySelector('ytd-watch-metadata ytd-channel-name a, #owner ytd-channel-name a, .ytp-title-expanded-title a')?.textContent || '').trim();
 
   async function load(id) {
@@ -57,8 +65,15 @@
   // Learning: added to the library and the buffered seconds are credited. Not learning: counted as drift.
   const meta = sel => document.querySelector('meta[' + sel + ']')?.content || '';
   function videoInfo(id, dur) {
+    if (!EMBED) document.dispatchEvent(new Event('retain-request-player-metadata'));
     const trust = !EMBED && meta('itemprop="videoId"') === id;
-    return { id, title: pageTitle() || id, channel: pageChannel(), dur, category: trust ? meta('itemprop="genre"') || meta('itemprop="category"') : '', desc: trust ? meta('name="description"') : '' };
+    const active = playerMeta?.id === id ? playerMeta : null;
+    const artist = Boolean((active || trust) && document.querySelector('ytd-watch-metadata #owner [aria-label="Official Artist Channel"], ytd-watch-metadata #owner .badge-style-type-verified-artist'));
+    return {
+      id, confirmed: Boolean(active || trust), title: active?.title || pageTitle() || id, channel: active?.channel || pageChannel(), dur, artist,
+      category: active?.category || (trust ? meta('itemprop="genre"') || meta('itemprop="category"') : ''),
+      desc: active?.description || (trust ? meta('name="description"') : '')
+    };
   }
   function startCheck(item) {
     const c = cur; c.cls = 'checking';
@@ -67,7 +82,7 @@
         if (cur === c) c.cls = null;
         return;
       }
-      if (cur !== c) return;   // navigated away; the worker has cached the verdict anyway
+      if (cur !== c || c.preference !== undefined || c.kind === 'music') return;   // navigated away; the worker has cached the verdict anyway
       c.why = resp.reason || ''; c.topic = resp.topic || ''; c.src = resp.src || ''; c.kind = resp.kind || c.kind;
       if (resp.learning) {
         try { await autoAdd(c, item); } catch { c.cls = null; return; }
@@ -145,9 +160,10 @@
       if (info) {
         const guessed = rtContext.video(info);
         cur.entertainment = rtContext.entertainment(info);
-        if (guessed === 'music' || cur.entertainment || (!cur.src && (guessed !== 'unknown' || !cur.kind))) cur.kind = guessed;
+        if (guessed === 'music' || cur.entertainment || (!cur.src && (guessed !== 'unknown' || !cur.kind || info.confirmed))) cur.kind = guessed;
       }
       const kind = currentKind(cur), verdict = currentVerdict(cur), studying = cur.inLib && verdict === 'yes';
+      if (kind === 'music') cur.pre = 0;
       if (!EMBED) {
         const media = cur.id + ':' + (studying ? 'learning' : kind === 'learning' ? 'unknown' : kind);
         if (document.documentElement.dataset.retainMedia !== media) document.documentElement.dataset.retainMedia = media;
@@ -183,8 +199,10 @@
       }
       cur.lastT = t;
 
+      if (info && !EMBED) updateSaveButton();
       if (visible && (force || n % 2 === 0)) {
-        await set({ now: { id: cur.id, title: pageTitle(), channel: pageChannel(), dur, t, playing, ended: v.ended && !ad, kind, verdict, why: cur.why, topic: cur.topic, ts: Date.now() } });
+        const active = playerMeta?.id === cur.id ? playerMeta : null;
+        await set({ now: { id: cur.id, title: active?.title || pageTitle(), channel: active?.channel || pageChannel(), dur, t, playing, ended: v.ended && !ad, kind, verdict, why: cur.why, topic: cur.topic, ts: Date.now() } });
       }
       if (force || n % 5 === 0) await flush();
     } catch (e) { /* storage hiccup or extension reload; next tick retries */ }
@@ -271,10 +289,12 @@
     saveButton.disabled = saved || sending;
     feedButton.hidden = !saved;
     showPanelButton.hidden = !sidebarHidden;
+    const music = cur?.id === id ? currentKind(cur) === 'music' : rtContext.video(videoInfo(id, 0)) === 'music';
+    saveButton.hidden = music;
     if (subscribe && subscribe.nextElementSibling !== saveButton) subscribe.after(saveButton);
     else if (!subscribe && saveButton.parentElement !== saveBar) saveBar.prepend(saveButton);
     saveButton.style.marginInlineStart = subscribe ? '8px' : '';
-    saveBar.style.display = !subscribe || saved || sidebarHidden || saveStatus.textContent ? 'inline-flex' : 'none';
+    saveBar.style.display = (!subscribe && !music) || saved || sidebarHidden || saveStatus.textContent ? 'inline-flex' : 'none';
     saveBar.style.margin = '6px 0';
     if (title && title.nextElementSibling !== saveBar) title.after(saveBar);
     else if (!title && saveBar.parentElement !== host) host.prepend(saveBar);
@@ -322,7 +342,8 @@
     if (m.type === 'retain-context') {
       if (!cur || cur.id !== pageId() || !v) return;
       const kind = currentKind(cur);
-      send({ id: cur.id, title: pageTitle(), channel: pageChannel(), dur: Number.isFinite(v.duration) ? v.duration : 0, t: v.currentTime, playing: !v.paused && !v.ended && v.readyState > 2, ended: v.ended, kind, verdict: currentVerdict(cur), why: cur.why, topic: cur.topic });
+      const active = playerMeta?.id === cur.id ? playerMeta : null;
+      send({ id: cur.id, title: active?.title || pageTitle(), channel: active?.channel || pageChannel(), dur: Number.isFinite(v.duration) ? v.duration : 0, t: v.currentTime, playing: !v.paused && !v.ended && v.readyState > 2, ended: v.ended, kind, verdict: currentVerdict(cur), why: cur.why, topic: cur.topic });
     } else if (m.type === 'note-position') {
       if (pageId() !== m.id || !v || !v.readyState || document.querySelector('.html5-video-player.ad-showing')) return;
       send({ videoId: m.id, title: pageTitle(), channel: pageChannel(), time: Math.floor(v.currentTime) });
@@ -338,6 +359,106 @@
       return true;
     }
   });
+
+  // Measure bands from a copy of the player stream. Never reroute the player's audio.
+  const spectrumPorts = new Map();
+  let spectrum, spectrumTimer, unavailableSpectrum;
+
+  function stopSpectrum() {
+    if (!spectrum) return;
+    spectrum.stream.getTracks().forEach(track => track.stop());
+    spectrum.context.close().catch(() => {});
+    spectrum = null;
+  }
+
+  function readSpectrum() {
+    const video = vid();
+    const id = pageId();
+    const readers = [...spectrumPorts].filter(([, reader]) => reader.id === id);
+    if (!alive() || !readers.length || !cur || cur.id !== id) { stopSpectrum(); return; }
+
+    let state = 'paused', levels;
+    const playing = video && currentKind(cur) === 'music' && !video.paused && !video.ended && video.readyState > 2 &&
+      !video.muted && video.volume > 0 && !document.querySelector('.html5-video-player.ad-showing');
+    if (!playing) {
+      if (video && !video.paused && (video.muted || video.volume === 0)) state = 'muted';
+      stopSpectrum();
+    }
+    else {
+      if (spectrum?.video !== video || spectrum?.id !== id) {
+        stopSpectrum();
+        if (typeof video.captureStream === 'function' && typeof AudioContext === 'function' &&
+            (unavailableSpectrum?.video !== video || unavailableSpectrum.id !== id)) {
+          let stream;
+          try {
+            stream = video.captureStream();
+            stream.getVideoTracks().forEach(track => track.stop());
+            const context = new AudioContext();
+            spectrum = { id, video, stream, context, silentSince: Date.now() };
+          } catch {
+            stream?.getTracks().forEach(track => track.stop());
+            unavailableSpectrum = { video, id };
+          }
+        }
+      }
+      state = 'unavailable';
+      if (spectrum) {
+        const { stream, context } = spectrum;
+        if (context.state === 'suspended') state = 'waiting';
+        const tracks = stream.getAudioTracks().filter(track => track.readyState === 'live');
+        if (tracks.length && !spectrum.analyser) {
+          const analyser = context.createAnalyser();
+          analyser.fftSize = 1024;
+          analyser.smoothingTimeConstant = .62;
+          analyser.minDecibels = -75;
+          analyser.maxDecibels = -12;
+          const source = context.createMediaStreamSource(new MediaStream(tracks));
+          source.connect(analyser);
+          Object.assign(spectrum, { source, analyser, bins: new Uint8Array(analyser.frequencyBinCount) });
+        }
+        if (spectrum.analyser && context.state === 'running') {
+          spectrum.analyser.getByteFrequencyData(spectrum.bins);
+          const rate = context.sampleRate / spectrum.analyser.fftSize;
+          levels = Array.from({ length: 20 }, (_, index) => {
+            const from = Math.max(1, Math.floor(55 * 135 ** (index / 20) / rate));
+            const to = Math.min(spectrum.bins.length, Math.max(from + 1, Math.floor(55 * 135 ** ((index + 1) / 20) / rate)));
+            let peak = 0;
+            for (let bin = from; bin < to; bin++) peak = Math.max(peak, spectrum.bins[bin]);
+            return Math.round(100 * peak / 255);
+          });
+          if (levels.some(level => level > 0)) spectrum.silentSince = Date.now();
+          state = Date.now() - spectrum.silentSince > 2400 ? 'waiting' : 'live';
+        }
+      }
+    }
+    for (const [port, reader] of readers) {
+      if (reader.state === state && !levels) continue;
+      reader.state = state;
+      try { port.postMessage({ state, levels }); } catch { /* The viewer disconnected. */ }
+    }
+  }
+
+  if (!EMBED && !verificationTab) {
+    chrome.runtime.onConnect.addListener(port => {
+      if (port.name !== 'retain-music-spectrum' || port.sender?.id !== chrome.runtime.id) return;
+      port.onMessage.addListener(message => {
+        if (spectrumPorts.has(port) || message.id !== pageId()) return;
+        spectrumPorts.set(port, { id: message.id });
+        spectrumTimer ||= setInterval(() => { try { readSpectrum(); } catch { stopSpectrum(); } }, 48);
+      });
+      port.onDisconnect.addListener(() => {
+        spectrumPorts.delete(port);
+        if (spectrumPorts.size) return;
+        clearInterval(spectrumTimer);
+        spectrumTimer = null;
+        stopSpectrum();
+      });
+    });
+    document.addEventListener('pointerdown', event => {
+      if (event.isTrusted && spectrum?.context.state === 'suspended') spectrum.context.resume().catch(() => {});
+    }, { capture: true, passive: true });
+    window.addEventListener('pagehide', stopSpectrum);
+  }
 
   if (verificationTab) {
     document.addEventListener('play', e => { if (e.target instanceof HTMLVideoElement) e.target.pause(); }, true);

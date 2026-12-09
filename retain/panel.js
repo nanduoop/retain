@@ -184,6 +184,7 @@ async function setNow(now, force) {
   } else if (S.tab === 'now' && S.now && prevType !== `${S.now.kind}:${S.now.verdict}` && !S.quiz) render();
   else patchHead();
   refreshActivity();
+  syncMusicSpectrum();
   offerRecap(S.now);
 }
 // Build the structure without being asked, once per video, so word suggestions are ready.
@@ -733,7 +734,7 @@ function viewNow() {
   const id = n.id, v = n.verdict === 'no' ? null : S.v[id], h = headNumbers();
   let out = `<div class="card"><div class="title">${esc(S.pt[id] || n.title)}</div><div class="sub">${esc(n.channel)}${n.channel ? ' · ' : ''}<span id="hLine">${h.line}</span></div>`;
   const capture = captureView(n);
-  if (n.kind === 'music') return out + `<p class="small">Listening mode · Separate from learning time and drift.</p><button class="btn" data-act="countIt">Count as a lesson</button>${capture}</div>`;
+  if (n.kind === 'music') return out + musicSpectrumView() + `<button class="btn" data-act="countIt">Count as a lesson</button>${capture}</div>`;
   if (!v) {
     if (n.verdict === 'no') return out + capture + `</div><div class="card"><h3>Not counted as learning</h3><p class="small" style="margin:0 0 8px">${esc(n.why || 'The AI judged that this video does not teach something.')}</p><p class="small muted" style="margin:0 0 8px">Time on it counts as drift, and it is not added to your library.</p><button class="btn" data-act="countIt">Count it as learning anyway</button></div>`;
     return out + `<p class="small" style="margin:9px 0 0">${n.verdict === 'checking' ? 'Checking whether this video is learning…' : 'After 10 seconds of playback Retain checks whether this video is learning, then tracks it.'}</p>${capture}</div>`;
@@ -957,6 +958,7 @@ function render() {
     if (selection) search?.setSelectionRange(...selection);
     F.searchFocused = true;
   }
+  syncMusicSpectrum();
   refreshSearchHint();
   if (S.tab === 'feed' && minimalHome && !F.animatedOverview && $('.topic-stacks')) {
     F.animatedOverview = true;
