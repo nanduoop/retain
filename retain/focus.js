@@ -13,6 +13,7 @@ yt-chip-cloud-chip-renderer:has(a[href^="/shorts"]) { display: none !important; 
 html { --rt-bg: #f5f2ea; --rt-text: #1c1a16; --rt-sub: #5b574d; --rt-line: #ddd7c8; --rt-accent: #b8431f; }
 html[dark] { --rt-bg: #161512; --rt-text: #efe9dc; --rt-sub: #bdb6a5; --rt-line: #2f2d27; --rt-accent: #e8794e; }
 html.rt-study-home ytd-browse { visibility: hidden !important; }
+#retain-home.rt-wait { opacity: 0; pointer-events: none; }
 #retain-home { position: fixed; z-index: 2020; inset: var(--rt-home-top, 56px) 0 0 var(--rt-home-left, 0px); width: calc(100% - var(--rt-home-left, 0px)); height: calc(100% - var(--rt-home-top, 56px)); border: 0; background: var(--rt-bg); }
 #retain-lesson-search { position: fixed; z-index: 2035; inset: 74px 24px auto auto; margin: 0; width: min(680px, calc(100vw - 48px)); height: min(720px, calc(100dvh - 94px)); padding: 0; border: 1px solid var(--rt-line); border-radius: 20px; background: var(--rt-bg); color: var(--rt-text); box-shadow: 0 18px 70px #0006; overflow: hidden; }
 #retain-lesson-search::backdrop { background: #0007; }
@@ -62,8 +63,8 @@ html.rt-fs #retain-welcome { display: none; }
 @keyframes retain-search-sweep { to { background-position: 100% 50%; } }
 @keyframes retain-search-icon { 0%, 100% { color: #669aff; transform: scale(.96); } 52% { color: #ffbd60; transform: scale(1.12); } }
 @media (prefers-reduced-motion: no-preference) {
-  #retain-home.rt-enter { animation: retain-feed-in 560ms cubic-bezier(.22,.8,.25,1) both; }
-  html.rt-enter-back :is(ytd-page-manager, #page-manager) { animation: retain-feed-back 560ms cubic-bezier(.22,.8,.25,1) both; }
+  #retain-home.rt-enter { animation: retain-feed-in 480ms cubic-bezier(.22,.8,.25,1) both; }
+  html.rt-enter-back :is(ytd-page-manager, #page-manager) { animation: retain-feed-back 480ms cubic-bezier(.22,.8,.25,1) both; }
 }
 @keyframes retain-feed-in { from { opacity: 0; transform: translateX(-7%); } to { opacity: 1; transform: none; } }
 @keyframes retain-feed-back { from { opacity: 0; transform: translateX(7%); } to { opacity: 1; transform: none; } }
@@ -92,17 +93,19 @@ html.rt-fs #retain-welcome { display: none; }
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const sendNative = (action, query) => chrome.runtime.sendMessage({ type: 'native-lesson-search', action, query });
 
-  // Only the layout change waits; the sweep itself is unchanged. The page re-renders once it has finished.
-  const SWEEP_MS = 690;
+  // The sweep is unchanged. The feed is loaded out of sight at the start and revealed while the sweep
+  // is crossing the screen, so both finish together (sweep 650 ms, feed 480 ms starting at REVEAL_MS).
+  const REVEAL_MS = 190;
   let holdUntil = 0, enterDirection = '', lastTransition = { at: -Infinity, enabled: null };
   function showFocusTransition(enabled) {
     const now = performance.now();
     if (lastTransition.enabled === enabled && now - lastTransition.at < 1200) return;
     lastTransition = { at: now, enabled };
     if (!document.body || reducedMotion.matches) return;
-    holdUntil = now + SWEEP_MS;
+    holdUntil = now + REVEAL_MS;
     enterDirection = enabled ? 'in' : 'back';
-    setTimeout(() => apply(true), SWEEP_MS + 20);
+    if (enabled && location.pathname === '/') preloadHome();
+    setTimeout(() => apply(true), REVEAL_MS + 20);
     document.getElementById('retain-focus-transition')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'retain-focus-transition';
@@ -299,16 +302,43 @@ html.rt-fs #retain-welcome { display: none; }
     }
   });
 
+  function makeHome(root) {
+    const frame = document.createElement('iframe');
+    frame.id = 'retain-home'; frame.title = 'Your Retain learning feed'; frame.allow = 'clipboard-write';
+    frame.src = chrome.runtime.getURL('panel.html') + '?embed=1&feed=1&theme=' + (root.hasAttribute('dark') ? 'dark' : 'light');
+    frame.addEventListener('load', () => { frame.dataset.ready = '1'; if (frame.classList.contains('rt-wait')) apply(true); });
+    document.body.appendChild(frame);
+    return frame;
+  }
+  function placeHome(frame) {
+    const mini = document.querySelector('ytd-mini-guide-renderer')?.getBoundingClientRect();
+    const page = document.querySelector('ytd-page-manager, #page-manager')?.getBoundingClientRect();
+    const left = Math.max(0, page?.left || 0, mini?.width ? mini.right : 0);
+    const top = document.querySelector('ytd-masthead')?.getBoundingClientRect().bottom || 56;
+    frame.style.setProperty('--rt-home-left', Math.min(Math.round(left), Math.round(innerWidth * .3)) + 'px');
+    frame.style.setProperty('--rt-home-top', Math.max(0, Math.round(top)) + 'px');
+  }
+  // Starts loading the feed invisibly so it is ready the moment the sweep reaches it.
+  function preloadHome() {
+    if (!document.body || document.getElementById('retain-home')) return;
+    const frame = makeHome(document.documentElement);
+    frame.classList.add('rt-wait');
+    placeHome(frame);
+  }
+
   function renderHome(root) {
     let frame = document.getElementById('retain-home');
     const show = settings.focus_on && location.pathname === '/' && document.body;
-    if (show && !frame) {
-      frame = document.createElement('iframe');
-      frame.id = 'retain-home'; frame.title = 'Your Retain learning feed'; frame.allow = 'clipboard-write';
-      frame.src = chrome.runtime.getURL('panel.html') + '?embed=1&feed=1&theme=' + (root.hasAttribute('dark') ? 'dark' : 'light');
+    if (show && frame?.classList.contains('rt-wait')) {
+      // Still loading: leave YouTube's own feed in place until it is ready (but never wait long).
+      if (!frame.dataset.ready && performance.now() < holdUntil + 700) return;
+      frame.classList.remove('rt-wait');
       if (enterDirection === 'in') frame.classList.add('rt-enter');
       enterDirection = '';
-      document.body.appendChild(frame);
+    } else if (show && !frame) {
+      frame = makeHome(root);
+      if (enterDirection === 'in') frame.classList.add('rt-enter');
+      enterDirection = '';
     } else if (!show && frame) frame.remove();
     root.classList.toggle('rt-study-home', !!show);
     if (!show && enterDirection === 'back' && performance.now() >= holdUntil) {
@@ -318,14 +348,7 @@ html.rt-fs #retain-welcome { display: none; }
         setTimeout(() => root.classList.remove('rt-enter-back'), 620);
       }
     }
-    if (show) {
-      const mini = document.querySelector('ytd-mini-guide-renderer')?.getBoundingClientRect();
-      const page = document.querySelector('ytd-page-manager, #page-manager')?.getBoundingClientRect();
-      const left = Math.max(0, page?.left || 0, mini?.width ? mini.right : 0);
-      const top = document.querySelector('ytd-masthead')?.getBoundingClientRect().bottom || 56;
-      frame.style.setProperty('--rt-home-left', Math.min(Math.round(left), Math.round(innerWidth * .3)) + 'px');
-      frame.style.setProperty('--rt-home-top', Math.max(0, Math.round(top)) + 'px');
-    }
+    if (show) placeHome(frame);
   }
 
   function renderWelcome() {
