@@ -34,7 +34,7 @@ async function feedData() {
   const [records, classifications] = await Promise.all([get(ids.flatMap(id => ['v:' + id, 'w:' + id])), load('cls')]);
   const candidates = [...new Set([...ids, ...ids.map(id => records['w:' + id]?.nextChapter?.id),
     ...(base.feedSearch || []).flatMap(entry => (entry.videos || []).map(v => v.id))].filter(videoID))];
-  const choices = await get(candidates.map(id => 'learning:' + id));
+  const choices = await get(candidates.flatMap(id => ['learning:' + id, 'ask-music:' + id]));
   const proofIndex = new Map((base.feedProof || []).map(proof => [proof.key, proof]));
   return { ...base, lib, plans, ids, records, choices, classifications, proofIndex };
 }
@@ -43,6 +43,7 @@ function eligibleLesson(v, data) {
   if (!videoID(v?.id)) return false;
   const choice = data.choices['learning:' + v.id];
   if (typeof choice === 'boolean') return choice;
+  if (data.choices['ask-music:' + v.id] === true) return false;
   const cached = data.classifications[v.id];
   if (cached?.[4] === 'user') return !!cached[0];
   const metadata = !v.title || v.title === v.id ? { ...v, title: data.pt?.[v.id] || '' } : v;
