@@ -57,16 +57,23 @@ function rules(m) {
 async function classify(m, force) {
   const cls = await load('cls'), st = await settings(), old = cls[m.id];
   let v = rules(m);
+  const allowAI = Boolean(st.key && (force || st.background_ai === true));
   const preference = (await get('learning:' + m.id))['learning:' + m.id];
   if (typeof preference === 'boolean') return choiceVerdict(preference, v.kind);
   // Recheck earlier AI rejections that never distinguished music from other videos.
-  const needsKind = st.key && old?.[4] === 'ai' && !old[0] && old[7] !== 1;
-  if (old && !force && !needsKind && (old[4] === 'user' || (v.kind !== 'music' && !rtContext.entertainment(m) && (old[4] !== 'rules' || !st.key)))) {
+  const needsKind = allowAI && old?.[4] === 'ai' && !old[0] && old[7] !== 1;
+  const matchesRules = !allowAI && Boolean(old?.[0]) === v.learning && old?.[6] === v.kind;
+  const cached = old && (old[4] === 'user' ||
+    (v.kind !== 'music' && !rtContext.entertainment(m) && (old[4] !== 'rules' || matchesRules)));
+  if (cached && !force && !needsKind) {
     return { learning: !!old[0], topic: old[1] || (old[0] ? rtContext.infer(m.title || '') : ''), reason: old[2], src: old[4], conf: old[5], kind: old[0] ? 'learning' : old[6] || v.kind };
   }
-  if (!m.plan) { const pa = await get(['plans', 'plan_active']), pl = (pa.plans || []).find(p => p.id === pa.plan_active); if (pl) m.plan = pl.topic; }
-  if (!v.sure && st.key) {
+  if (!v.sure && allowAI) {
     try {
+      if (!m.plan) {
+        const { plans = [], plan_active } = await get(['plans', 'plan_active']);
+        m.plan = plans.find(p => p.id === plan_active)?.topic;
+      }
       const goal = m.plan ? ` The learner is currently following a study plan on "${m.plan}".` : '';
       const sys = 'You decide whether a YouTube video is something a person learns from (it teaches a skill, a concept, or how something works) or is entertainment or distraction. Reply with one valid JSON object and nothing else.';
       const user = `Decide for this video.${goal}
@@ -131,7 +138,7 @@ async function pump() {
   try {
     await withAlive(async () => {
       while (queue.size) {
-        const st = await settings(); if (!st.key || st.smart_titles === false) { queue.clear(); break; }
+        const st = await settings(); if (!st.key || st.background_ai !== true || st.smart_titles === false) { queue.clear(); break; }
         const batch = [...queue.entries()].slice(0, 8); batch.forEach(([id]) => queue.delete(id));
         const descs = []; let next = 0;
         await Promise.all([0, 1].map(async () => { while (next < batch.length) { const k = next++; try { descs[k] = (await readDesc(batch[k][0])).replace(/\s+/g, ' ').slice(0, 450); } catch (e) { descs[k] = ''; } } }));
@@ -155,7 +162,7 @@ async function titles(items) {
   const pt = await load('pt'), out = {}, st = await settings();
   for (const it of items) {
     if (pt[it.id]) out[it.id] = pt[it.id];
-    else if (st.key && st.smart_titles !== false && !queue.has(it.id)) queue.set(it.id, { title: it.title, channel: it.channel });
+    else if (st.key && st.background_ai === true && st.smart_titles !== false && !queue.has(it.id)) queue.set(it.id, { title: it.title, channel: it.channel });
   }
   if (queue.size) pump();
   return out;

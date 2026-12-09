@@ -10,7 +10,7 @@
   ].join(',');
   const CARD = 'ytd-video-renderer, ytd-compact-video-renderer, ytd-rich-grid-media, ytd-grid-video-renderer, ytd-playlist-panel-video-renderer, yt-lockup-view-model';
   const VID = /[?&]v=([\w-]{11})/;
-  let on = true, hasKey = false, pt = {};
+  let on = true, useAI = false, pt = {};
   const seen = new Set(), pending = new Set();
   let flushT = null, scanT = null;
 
@@ -42,11 +42,11 @@
       el.dataset.rtId = id; el.dataset.rtOrig = now.trim(); delete el.dataset.rtShown;
     }
     const orig = el.dataset.rtOrig, ai = pt[id], text = ai || clean(orig);
-    el.dataset.rtState = ai ? 'ai' : hasKey ? 'interim' : 'rules';
+    el.dataset.rtState = ai ? 'ai' : useAI && text !== orig ? 'interim' : 'rules';
     if (h.textContent !== text) h.textContent = text;
     el.dataset.rtShown = h.textContent;
     if (text !== orig) el.setAttribute('title', 'Original title: ' + orig); else el.removeAttribute('title');
-    if (!ai && hasKey && !seen.has(id)) io.observe(el);
+    if (!ai && useAI && text !== orig && !seen.has(id)) io.observe(el);
   }
   function revert(el) {
     if (el.dataset.rtOrig === undefined) return;
@@ -60,6 +60,7 @@
     if (pending.size) { clearTimeout(flushT); flushT = setTimeout(ask, 500); }
   }, { rootMargin: '300px' });
   function ask() {
+    if (!on || !useAI) { pending.clear(); return; }
     const items = []; const els = [...pending]; pending.clear();
     for (const el of els) {
       const id = el.dataset.rtId; if (!id || pt[id] || seen.has(id) || !el.isConnected) continue;
@@ -87,10 +88,10 @@
 
   try {
     chrome.storage.local.get(['settings', 'pt']).then(r => {
-      const s = r.settings || {}; on = s.smart_titles !== false; hasKey = !!s.key; pt = r.pt || {}; scan();
+      const s = r.settings || {}; on = s.smart_titles !== false; useAI = Boolean(s.key && s.background_ai === true); pt = r.pt || {}; scan();
     });
     chrome.storage.onChanged.addListener(ch => {
-      if (ch.settings) { const s = ch.settings.newValue || {}; on = s.smart_titles !== false; hasKey = !!s.key; seen.clear(); scan(); }
+      if (ch.settings) { const s = ch.settings.newValue || {}; on = s.smart_titles !== false; useAI = Boolean(s.key && s.background_ai === true); seen.clear(); scan(); }
       if (ch.pt) { pt = ch.pt.newValue || {}; scan(); }
     });
   } catch (e) {}

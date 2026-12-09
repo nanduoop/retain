@@ -5,12 +5,14 @@ function refreshRecap(id) {
   if (S.tab === 'now' && S.now?.id === id && S.nowTab === 'recap' && !S.quiz) render();
 }
 
-async function loadRecap({ id } = {}) {
+async function loadRecap({ id, cachedOnly = false } = {}) {
   id ||= S.now?.id;
   if (!id || R.busy.has(id) || R.data.has(id)) return;
   R.busy.add(id); R.failed.delete(id); refreshRecap(id);
   try {
-    const recap = await chrome.runtime.sendMessage({ type: 'lesson-recap', id });
+    const key = 'recap:' + id;
+    const recap = cachedOnly ? (await get(key))[key] : await chrome.runtime.sendMessage({ type: 'lesson-recap', id });
+    if (cachedOnly && !recap?.items?.length) return;
     if (!recap?.items?.length) throw new Error(recap?.error || 'The checklist could not be built.');
     const checks = await get(recap.items.map((_, i) => recapCheckKey(id, i)));
     for (const [key, known] of Object.entries(checks)) if (known) R.known.add(key);
@@ -23,7 +25,7 @@ function offerRecap(now) {
   if (!now?.ended || now.verdict !== 'yes' || !S.v[now.id] || R.offered.has(now.id)) return;
   R.offered.add(now.id);
   if (S.tab === 'now') S.nowTab = 'recap';
-  loadRecap({ id: now.id });
+  loadRecap({ id: now.id, cachedOnly: S.settings.background_ai !== true });
 }
 
 function recapStatus(id, item, index, items) {
