@@ -792,9 +792,9 @@ const acts = {
 };
 // Backup key presets: the three free options plus the paid providers.
 const FALLBACK_PRESETS = {
-  aistudio: { label: 'Google AI Studio (free)', provider: 'gemini', model: 'gemini-3.5-flash', base: '' },
-  groq: { label: 'Groq (free)', provider: 'openai', model: 'llama-3.3-70b-versatile', base: 'https://api.groq.com/openai/v1' },
-  openrouter: { label: 'OpenRouter', provider: 'openai', model: 'meta-llama/llama-3.3-70b-instruct:free', base: 'https://openrouter.ai/api/v1' },
+  aistudio: { label: 'Google AI Studio (free)', provider: 'gemini', model: 'gemini-3.5-flash-lite', base: '' },
+  groq: { label: 'Groq (free)', provider: 'openai', model: 'openai/gpt-oss-20b', base: 'https://api.groq.com/openai/v1' },
+  openrouter: { label: 'OpenRouter', provider: 'openai', model: 'google/gemma-4-31b-it:free', base: 'https://openrouter.ai/api/v1' },
   anthropic: { label: 'Anthropic (Claude)', provider: 'anthropic', model: 'claude-haiku-5-5', base: '' },
   muse: { label: 'Meta Muse', provider: 'muse', model: 'muse-spark-1.3', base: '' },
   openai: { label: 'OpenAI-compatible (custom)', provider: 'openai', model: '', base: 'https://api.openai.com/v1' }
@@ -809,12 +809,12 @@ function readFallbacks(old = []) {
 }
 // Free-tier providers. Model names change; they stay editable and Test API Key checks them.
 const FREE_PROVIDERS = {
-  aistudio: { name: 'Google AI Studio', provider: 'gemini', model: 'gemini-3.5-flash', base: 'https://api.openai.com/v1', keyUrl: 'https://aistudio.google.com/apikey' },
-  openrouter: { name: 'OpenRouter', provider: 'openai', model: 'meta-llama/llama-3.3-70b-instruct:free', base: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/settings/keys' },
-  groq: { name: 'Groq', provider: 'openai', model: 'llama-3.3-70b-versatile', base: 'https://api.groq.com/openai/v1', keyUrl: 'https://console.groq.com/keys' }
+  aistudio: { name: 'Google AI Studio', provider: 'gemini', model: 'gemini-3.5-flash-lite', base: 'https://api.openai.com/v1', keyUrl: 'https://aistudio.google.com/apikey' },
+  openrouter: { name: 'OpenRouter', provider: 'openai', model: 'google/gemma-4-31b-it:free', base: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/settings/keys' },
+  groq: { name: 'Groq', provider: 'openai', model: 'openai/gpt-oss-20b', base: 'https://api.groq.com/openai/v1', keyUrl: 'https://console.groq.com/keys' }
 };
 function defaultModelFor(provider, model) {
-  if (provider === 'gemini' && !/^gemini-\d/.test(model)) return 'gemini-3.5-flash';   // names like "gemini-flash" do not exist
+  if (provider === 'gemini' && !/^gemini-\d/.test(model)) return 'gemini-3.5-flash-lite';   // names like "gemini-flash" do not exist
   if (provider === 'anthropic' && !/^claude/.test(model)) return 'claude-haiku-5-5';
   if (provider === 'muse' && !/^muse/i.test(model)) return 'muse-spark-1.3';
   return model;
@@ -1111,7 +1111,7 @@ function viewSettings() {
     <label>Provider<select data-set="provider"><option value="anthropic"${s.provider === 'anthropic' ? ' selected' : ''}>Anthropic (Claude)</option><option value="gemini"${s.provider === 'gemini' ? ' selected' : ''}>Google Gemini (free key from AI Studio)</option><option value="muse"${s.provider === 'muse' ? ' selected' : ''}>Meta Muse (Muse Spark, Meta Model API key)</option><option value="openai"${s.provider === 'openai' ? ' selected' : ''}>OpenAI-compatible (OpenAI, OpenRouter)</option></select></label>
     ${s.key ? '<div class="row ai-key-status"><span class="small">API key saved</span><button class="btn" type="button" data-act="toggleAIKey" aria-expanded="false" aria-controls="aiKeyField">Replace API key</button></div>' : ''}
     <label id="aiKeyField"${s.key ? ' hidden' : ''}>API key<input type="password" data-set="key" autocomplete="new-password"${s.key ? ' disabled' : ''}></label>
-    <label>Model<input type="text" list="models" data-set="model" value="${esc(s.model)}"></label><datalist id="models"><option value="gemini-3.5-flash"><option value="gemini-3.5-flash-lite"><option value="gemini-2.5-flash"><option value="muse-spark-1.3"><option value="muse-spark-1.2"><option value="muse-spark-1.1"><option value="muse-ember-1.0"><option value="muse-wonder-1.0"><option value="claude-haiku-5-5"><option value="claude-sonnet-5-5"></datalist>
+    <label>Model<input type="text" list="models" data-set="model" value="${esc(s.model)}"></label><datalist id="models"><option value="gemini-3.5-flash-lite"><option value="gemini-4-hydrogen"><option value="gemini-4-neon"><option value="gemini-3.8-flash"><option value="gemini-3.6-flash"><option value="openai/gpt-oss-20b"><option value="openai/gpt-oss-120b"><option value="google/gemma-4-31b-it:free"><option value="muse-spark-1.3"><option value="muse-spark-1.2"><option value="muse-spark-1.1"><option value="muse-ember-1.0"><option value="muse-wonder-1.0"><option value="claude-haiku-5-5"><option value="claude-sonnet-5-5"></datalist>
     <div class="row" style="margin-bottom:10px"><button class="btn" type="button" data-act="testAI">Test API Key</button></div>
     <label>Base URL (OpenAI-compatible only; Muse and Gemini ignore it)<input type="text" data-set="base" value="${esc(s.base)}"></label>
     <div class="small" style="margin:6px 0">Backup keys: if the main key fails or hits its limit, Retain tries these in order.</div>

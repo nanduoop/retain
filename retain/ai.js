@@ -19,7 +19,17 @@
     return run;
   }
 
+  // Old saved model names that the provider has retired, mapped to the current equivalent.
+  function currentModel(s) {
+    const m = s.model || '';
+    if (s.provider === 'gemini' && m === 'gemini-3.5-flash') return 'gemini-3.5-flash-lite';
+    if (s.provider === 'openai' && /api\.groq\.com/i.test(s.base || '') && /^(llama-3\.3-70b-versatile|llama-3\.1-8b-instant)$/.test(m)) return 'openai/gpt-oss-20b';
+    if (s.provider === 'openai' && /openrouter\.ai/i.test(s.base || '') && m === 'meta-llama/llama-3.3-70b-instruct:free') return 'google/gemma-4-31b-it:free';
+    return m;
+  }
+
   async function once(s, system, user, maxTokens, signal) {
+    s = { ...s, model: currentModel(s) };
     let r, text, finishReason;
     if (s.provider === 'anthropic') {
       r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -36,10 +46,13 @@
       if (s.provider === 'openai' && !/^https:\/\/[^/\s]+/i.test(url)) {
         throw new Error('Add a Base URL that starts with https:// in Settings, for example https://openrouter.ai/api/v1.');
       }
+      // Reasoning models spend part of the budget thinking, so give them room and ask for little of it.
+      const reasoner = s.provider === 'openai' && (/openrouter\.ai/i.test(url) || /gpt-oss/i.test(s.model || ''));
       let tokenField = 'max_tokens';   // newer OpenAI models only accept max_completion_tokens
       const send = async tokens => {
         const body = { model: s.model, [tokenField]: tokens, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] };
         if (isMuse) body.reasoning_effort = 'minimal';
+        else if (reasoner) { if (/openrouter\.ai/i.test(url)) body.reasoning = { effort: 'low' }; else body.reasoning_effort = 'low'; }
         r = await fetch(url, {
           method: 'POST', signal,
           headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.key },
@@ -56,7 +69,7 @@
         }
         return j;
       };
-      let tokens = isMuse ? Math.max((maxTokens || 1500) * 3, 1200) : s.provider === 'gemini' ? (maxTokens || 1500) * 3 : (maxTokens || 1500);
+      let tokens = isMuse ? Math.max((maxTokens || 1500) * 3, 1200) : s.provider === 'gemini' || reasoner ? (maxTokens || 1500) * 3 : (maxTokens || 1500);
       let j = await send(tokens);
       text = j.choices?.[0]?.message?.content || '';
       finishReason = j.choices?.[0]?.finish_reason;
