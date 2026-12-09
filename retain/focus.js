@@ -52,8 +52,8 @@ html.rt-fs #retain-welcome { display: none; }
   mask-composite: exclude;
 }
 #retain-focus-transition { position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; overflow: hidden; }
-.rt-focus-sweep { position: absolute; inset: -12%; opacity: 0; background: linear-gradient(112deg, transparent 26%, #438aff45 42%, #bdc8ff34 48%, #ffbc6742 55%, transparent 71%); animation: retain-focus-sweep 650ms cubic-bezier(.26,.7,.25,1) both; }
-.rt-focus-indicator { position: absolute; inset: 50% auto auto 50%; display: flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 999px; border: 1px solid #ffffff30; background: #181923ec; color: #fff; font: 580 13px system-ui, sans-serif; white-space: nowrap; animation: retain-focus-indicator 650ms ease-out both; }
+.rt-focus-sweep { position: absolute; inset: 0; opacity: 1; transform: translateX(-105%); background: linear-gradient(90deg, #438aff00 0, #438aff55 4%, #0e1017f5 14%, #0e1017f5 86%, #ffbc6755 96%, #ffbc6700 100%); animation: retain-focus-sweep 900ms both; }
+.rt-focus-indicator { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); opacity: 0; display: flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 999px; border: 1px solid #ffffff30; background: #181923ec; color: #fff; font: 580 13px system-ui, sans-serif; white-space: nowrap; animation: retain-focus-indicator 900ms ease-out both; }
 .rt-focus-indicator::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: linear-gradient(115deg, #5b91ff, #ffbd60); }
 @media (prefers-reduced-motion: no-preference) {
   .retain-native-search.retain-ai-search-busy::after { animation: retain-search-sweep 1.3s linear infinite; }
@@ -62,8 +62,8 @@ html.rt-fs #retain-welcome { display: none; }
 @keyframes retain-search-sweep { to { background-position: 100% 50%; } }
 @keyframes retain-search-icon { 0%, 100% { color: #669aff; transform: scale(.96); } 52% { color: #ffbd60; transform: scale(1.12); } }
 #retain-focus-transition.is-exit :is(.rt-focus-sweep,.rt-focus-indicator) { animation-direction: reverse; }
-@keyframes retain-focus-sweep { 0% { opacity: 0; transform: translateX(-45%); } 24% { opacity: 1; } 68% { opacity: .85; } 100% { opacity: 0; transform: translateX(45%); } }
-@keyframes retain-focus-indicator { 0% { opacity: 0; transform: translate(-50%, -44%) scale(.94); } 26%, 66% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -54%) scale(.98); } }
+@keyframes retain-focus-sweep { 0% { transform: translateX(-105%); animation-timing-function: cubic-bezier(.5,0,.2,1); } 40% { transform: translateX(0); } 58% { transform: translateX(0); animation-timing-function: cubic-bezier(.6,0,.4,1); } 100% { transform: translateX(105%); } }
+@keyframes retain-focus-indicator { 0%, 28% { opacity: 0; transform: translate(-50%, -44%) scale(.94); } 42%, 56% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 72%, 100% { opacity: 0; transform: translate(-50%, -56%) scale(.98); } }
 `;
   const style = document.createElement('style');
   style.id = 'retain-focus-css';
@@ -86,7 +86,13 @@ html.rt-fs #retain-welcome { display: none; }
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const sendNative = (action, query) => chrome.runtime.sendMessage({ type: 'native-lesson-search', action, query });
 
+  // The feed swaps while the sweep covers the page (about 40% of the animation), not before.
+  const FOCUS_MS = 900, FOCUS_SWAP_MS = 380;
+  let holdUntil = 0, lastTransition = { at: -Infinity, enabled: null };
   function showFocusTransition(enabled) {
+    const now = performance.now();
+    if (lastTransition.enabled === enabled && now - lastTransition.at < 1200) return;
+    lastTransition = { at: now, enabled };
     if (!document.body || reducedMotion.matches) return;
     document.getElementById('retain-focus-transition')?.remove();
     const overlay = document.createElement('div');
@@ -100,7 +106,9 @@ html.rt-fs #retain-welcome { display: none; }
     indicator.textContent = enabled ? 'Focus mode on' : 'Focus mode off';
     overlay.append(sweep, indicator);
     document.body.append(overlay);
-    setTimeout(() => overlay.remove(), 690);
+    holdUntil = now + FOCUS_SWAP_MS;
+    setTimeout(() => apply(true), FOCUS_SWAP_MS + 20);
+    setTimeout(() => overlay.remove(), FOCUS_MS + 40);
   }
 
   function nativeHint(input) {
@@ -221,7 +229,6 @@ html.rt-fs #retain-welcome { display: none; }
         settings = { ...data.settings, focus_on: !data.settings?.focus_on };
         showFocusTransition(settings.focus_on);
         await chrome.storage.local.set({ settings });
-        apply();
       });
     }
     const parent = slot || document.body || root;
@@ -379,7 +386,7 @@ html.rt-fs #retain-welcome { display: none; }
 
   function apply(force = false) {
     const root = document.documentElement;
-    if (!root || !chrome.runtime.id) return;
+    if (!root || !chrome.runtime.id || performance.now() < holdUntil) return;
     const styleText = FEED_CSS + (settings.no_shorts !== false ? SHORTS_CSS : '');
     if (style.textContent !== styleText) style.textContent = styleText;
     if (!style.isConnected) root.appendChild(style);
@@ -411,7 +418,12 @@ html.rt-fs #retain-welcome { display: none; }
   chrome.storage.local.get('settings').then(r => { settings = r.settings || {}; apply(); refreshWelcome(); });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.settings) { settings = changes.settings.newValue || {}; apply(); }
+    if (changes.settings) {
+      const before = Boolean(changes.settings.oldValue?.focus_on);
+      settings = changes.settings.newValue || {};
+      if (before !== Boolean(settings.focus_on)) showFocusTransition(Boolean(settings.focus_on));
+      apply();
+    }
     const id = watchId(), w = changes['w:' + id];
     if (changes.lib || changes.plans || changes.learningProfile) refreshWelcome();
     if (changes.lib || changes.plans || changes.plan_active || changes.feedSearch || changes.feedProof || changes.learningProfile ||
