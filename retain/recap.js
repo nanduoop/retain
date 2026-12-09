@@ -11,7 +11,24 @@ async function loadRecap({ id, cachedOnly = false } = {}) {
   R.busy.add(id); R.failed.delete(id); refreshRecap(id);
   try {
     const key = 'recap:' + id;
-    const recap = cachedOnly ? (await get(key))[key] : await chrome.runtime.sendMessage({ type: 'lesson-recap', id });
+    let recap = (await get(key))[key];
+    if (!recap?.items?.length && !cachedOnly) {
+      const n = S.now;
+      if (n?.id === id && useYouTubeAsk(n)) {
+        const text = await askWatchVideo(n, `Create a brief self-check checklist for this video in ${askLanguage()}. Return only JSON { "items": [{ "t": number of seconds, "question": "one short question", "answer": "short answer" }] }. Give 4–8 checks based on different parts of the video. Use only the video.`);
+        const result = rtParse(text);
+        const items = (Array.isArray(result.items) ? result.items : []).filter(item => item &&
+          Number.isFinite(Number(item.t)) && typeof item.question === 'string' && item.question.trim())
+          .slice(0, 12).map(item => ({
+            t: Math.min(n.dur || Infinity, Math.max(0, Number(item.t))),
+            question: item.question.trim().slice(0, 250),
+            answer: String(item.answer || '').trim().slice(0, 480)
+          })).sort((a, b) => a.t - b.t);
+        if (items.length) { recap = { items }; await set({ [key]: recap }); }
+      } else {
+        recap = await chrome.runtime.sendMessage({ type: 'lesson-recap', id });
+      }
+    }
     if (cachedOnly && !recap?.items?.length) return;
     if (!recap?.items?.length) throw new Error(recap?.error || 'The checklist could not be built.');
     const checks = await get(recap.items.map((_, i) => recapCheckKey(id, i)));
@@ -25,7 +42,7 @@ function offerRecap(now) {
   if (!now?.ended || now.verdict !== 'yes' || !S.v[now.id] || R.offered.has(now.id)) return;
   R.offered.add(now.id);
   if (S.tab === 'now') S.nowTab = 'recap';
-  loadRecap({ id: now.id, cachedOnly: S.settings.background_ai !== true });
+  loadRecap({ id: now.id, cachedOnly: S.settings.background_ai !== true || useYouTubeAsk(now) });
 }
 
 function recapStatus(id, item, index, items) {

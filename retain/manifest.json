@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Retain \u2014 tracked learning for YouTube",
-  "version": "0.11.19",
+  "version": "0.11.20",
   "description": "A personal YouTube learning feed with transcript-checked lessons, resume points, and end-of-video recap checklists.",
   "permissions": [
     "storage",
@@ -42,6 +42,11 @@
       "matches": ["https://www.youtube.com/*"],
       "js": ["youtube-metadata.js"],
       "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["youtube-ask.js"],
       "run_at": "document_idle"
     },
     {
