@@ -33,8 +33,12 @@
     } else {
       const isMuse = s.provider === 'muse' || /^muse-/i.test(s.model || '');
       const url = (s.provider === 'gemini' ? GEMINI : s.provider === 'muse' ? MUSE : (s.base || '').replace(/\/+$/, '')) + '/chat/completions';
+      if (s.provider === 'openai' && !/^https:\/\/[^/\s]+/i.test(url)) {
+        throw new Error('Add a Base URL that starts with https:// in Settings, for example https://openrouter.ai/api/v1.');
+      }
+      let tokenField = 'max_tokens';   // newer OpenAI models only accept max_completion_tokens
       const send = async tokens => {
-        const body = { model: s.model, max_tokens: tokens, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] };
+        const body = { model: s.model, [tokenField]: tokens, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] };
         if (isMuse) body.reasoning_effort = 'minimal';
         r = await fetch(url, {
           method: 'POST', signal,
@@ -42,7 +46,14 @@
           body: JSON.stringify(body)
         });
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) { const e = new Error('AI error ' + r.status + ': ' + (j.error?.message || (Array.isArray(j) && j[0]?.error?.message) || 'request failed')); e.status = r.status; throw e; }
+        if (!r.ok) {
+          const message = j.error?.message || (Array.isArray(j) && j[0]?.error?.message) || 'request failed';
+          if (r.status === 400 && tokenField === 'max_tokens' && /max_completion_tokens/i.test(message) && !signal?.aborted) {
+            tokenField = 'max_completion_tokens';
+            return send(tokens);
+          }
+          const e = new Error('AI error ' + r.status + ': ' + message); e.status = r.status; throw e;
+        }
         return j;
       };
       let tokens = isMuse ? Math.max((maxTokens || 1500) * 3, 1200) : s.provider === 'gemini' ? (maxTokens || 1500) * 3 : (maxTokens || 1500);

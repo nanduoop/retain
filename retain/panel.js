@@ -731,6 +731,18 @@ const acts = {
   },
   delTrack: async d => { S.tracks = S.tracks.filter(t => t !== d.name); if (!S.tracks.length) S.tracks = ['Inbox']; await set({ tracks: S.tracks }); render(); },
   addLinks: () => run('Adding videos…', addLinks),
+  freeKey: d => {
+    const preset = FREE_PROVIDERS[d.p];
+    if (!preset) return;
+    // Fill the form only. Nothing is saved (and no saved key is touched) until the user pastes a key and clicks Save.
+    const field = (name) => document.querySelector(`[data-set="${name}"]`);
+    field('provider').value = preset.provider; field('model').value = preset.model; field('base').value = preset.base;
+    const keyField = $('#aiKeyField'), input = keyField?.querySelector('input');
+    if (keyField && input) { keyField.hidden = false; input.disabled = false; input.value = ''; input.focus(); }
+    const m = $('#msg'); m.className = 'busy';
+    m.textContent = `${preset.name} selected. Paste the key from the tab that just opened, then click Test API Key and Save.`;
+    return chrome.tabs.create({ url: preset.keyUrl });
+  },
   toggleAIKey: (_data, button) => {
     const field = $('#aiKeyField'), input = field?.querySelector('input');
     if (!input) return;
@@ -766,6 +778,12 @@ const acts = {
     a.href = URL.createObjectURL(new Blob([JSON.stringify(all)], { type: 'application/json' }));
     a.download = 'retain-backup-' + dkey(new Date()) + '.json'; a.click();
   }
+};
+// Free-tier providers. Model names change; they stay editable and Test API Key checks them.
+const FREE_PROVIDERS = {
+  aistudio: { name: 'Google AI Studio', provider: 'gemini', model: 'gemini-3.5-flash', base: 'https://api.openai.com/v1', keyUrl: 'https://aistudio.google.com/apikey' },
+  openrouter: { name: 'OpenRouter', provider: 'openai', model: 'meta-llama/llama-3.3-70b-instruct:free', base: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/settings/keys' },
+  groq: { name: 'Groq', provider: 'openai', model: 'llama-3.3-70b-versatile', base: 'https://api.groq.com/openai/v1', keyUrl: 'https://console.groq.com/keys' }
 };
 function defaultModelFor(provider, model) {
   if (provider === 'gemini' && !/^gemini-\d/.test(model)) return 'gemini-3.5-flash';   // names like "gemini-flash" do not exist
@@ -1050,6 +1068,9 @@ function viewStats() {
 function viewSettings() {
   const s = S.settings;
   return `<div class="card"><h3>AI</h3>
+    <div class="small" style="margin-bottom:6px">No API key? Get a free one:</div>
+    <div class="row" style="margin-bottom:10px">${Object.entries(FREE_PROVIDERS).map(([k, f]) => `<button class="btn" type="button" data-act="freeKey" data-p="${k}">${esc(f.name)} ↗</button>`).join('')}</div>
+    <p class="small muted" style="margin:0 0 10px">Each opens the provider's key page. Free plans have rate limits and can change. Your key stays in this browser.</p>
     <label>Provider<select data-set="provider"><option value="anthropic"${s.provider === 'anthropic' ? ' selected' : ''}>Anthropic (Claude)</option><option value="gemini"${s.provider === 'gemini' ? ' selected' : ''}>Google Gemini (free key from AI Studio)</option><option value="muse"${s.provider === 'muse' ? ' selected' : ''}>Meta Muse (Muse Spark, Meta Model API key)</option><option value="openai"${s.provider === 'openai' ? ' selected' : ''}>OpenAI-compatible (OpenAI, OpenRouter)</option></select></label>
     ${s.key ? '<div class="row ai-key-status"><span class="small">API key saved</span><button class="btn" type="button" data-act="toggleAIKey" aria-expanded="false" aria-controls="aiKeyField">Replace API key</button></div>' : ''}
     <label id="aiKeyField"${s.key ? ' hidden' : ''}>API key<input type="password" data-set="key" autocomplete="new-password"${s.key ? ' disabled' : ''}></label>
