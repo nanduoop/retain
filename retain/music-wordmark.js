@@ -85,13 +85,13 @@ class ListeningWordmark {
       }
     }
     this.particles = [];
-    for (let x = 2; x < this.columns - 2; x += 2) {
+    for (let x = 2; x < this.columns - 2; x += 1) {
       const floor = this.findFloor(x);
       if (floor < 0) continue;
-      // Pack eight small particles into a shallow pile near each floor position.
-      for (let index = 0; index < 8; index++) {
-        const offset = (index % 3 - 1) * .56;
-        const candidateY = floor + .35 - index * .59;
+      // Pack sixteen small particles into a shallow pile at every pixel column, four times the earlier density.
+      for (let index = 0; index < 16; index++) {
+        const offset = (index % 5 - 2) * .28;
+        const candidateY = floor + .35 - index * .3;
         const particleX = this.contains(x + offset, candidateY) ? x + offset : x;
         const particleY = this.contains(particleX, candidateY) ? candidateY : floor + .35;
         this.particles.push({
