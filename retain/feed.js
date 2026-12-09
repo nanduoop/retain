@@ -77,7 +77,10 @@ async function syncTabContext() {
       const cached = validPanelVideo((await get('now')).now);
       let now = cached;
       try { now = validPanelVideo(await chrome.tabs.sendMessage(tab.id, { type: 'retain-context' })) || cached; } catch (e) {}
-      if (request === contextRequest) await setNow(now);
+      if (request === contextRequest) {
+        await setNow(now);
+        if (request === contextRequest) checkAskInBackground(tab, context.id);
+      }
     } else await setNow(null);
     if (request !== contextRequest) return;
     if (S.tab === 'now' && !S.now && (context.kind !== previous?.kind || context.host !== previous?.host)) render();
@@ -122,6 +125,7 @@ function feedCard(v, primary = false, condensed = false) {
   const retry = saved && ['ask-unavailable', 'needs-ai', 'no-transcript', 'interrupted', 'error'].includes(v.status);
   const copy = canCopy ? button('copyFeedTranscript', 'Copy transcript') : '';
   const actions = [
+    saved && v.status === 'ask-unavailable' && '<button class="btn" data-act="reportAsk" data-code="unavailable">Report error</button>',
     retry && (S.settings.watch_api === true ? button('retrySavedLesson', 'Check again') : button('open', 'Open to check with Ask')),
     saved && button('removeSavedLesson', 'Remove from saved'),
     suggestion && button('saveFeed', 'Save to Library'),

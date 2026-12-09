@@ -175,6 +175,7 @@ async function setNow(now, force) {
   S.now = now && now.id ? now : null;
   const id = S.now && S.now.id;
   if (id !== prev || force) {
+    if (id !== prev) S.askFailure = null;
     if (S.nowTab === 'recap') S.nowTab = 'live';
     S.prep = null; S.tx = null; S.quiz = null; S.simp = null; S.needPaste = false; S.draft.explain = ''; S.draft.term = ''; S.draft.paste = '';
     if (id) { const r = await get(['prep:' + id, 'tx:' + id]); if (S.now?.id !== id) return; S.prep = r['prep:' + id] || null; S.tx = r['tx:' + id] || null; }
@@ -403,15 +404,59 @@ function useYouTubeAsk(now = S.now) {
   return S.settings.watch_api !== true && !!now?.id && !F.context?.embedded;
 }
 
+const askErrorStages = {
+  unavailable: 'Ask button unavailable', composer: 'Question box missing', send: 'Send control unavailable',
+  answer: 'Completed answer unreadable or late', connection: 'Retain could not connect to the watch page'
+};
+let askUpdateCheckAt = -Infinity;
+let askProbeVideo;
+
+function checkAskInBackground(tab, id) {
+  if (!tab?.id || !id || !useYouTubeAsk({ id }) || (askProbeVideo?.tabId === tab.id && askProbeVideo.id === id)) return;
+  const probe = askProbeVideo = { tabId: tab.id, id, status: 'checking' };
+  chrome.tabs.sendMessage(tab.id, { type: 'retain-watch-ask-health', id }, { frameId: 0 })
+    .then(reply => { probe.status = reply?.status || reply?.code || 'connection'; })
+    .catch(() => { probe.status = 'connection'; });
+}
+
+function recordAskFailure(n, code, message, prompt) {
+  if (!askErrorStages[code] || S.now?.id !== n.id) return;
+  S.askFailure = { id: n.id, code, message, prompt };
+  if (performance.now() - askUpdateCheckAt > 60000) {
+    askUpdateCheckAt = performance.now();
+    updateReleaseUI('check').catch(() => {});
+  }
+}
+
+function reportAskError(code) {
+  const stage = askErrorStages[code] || 'YouTube Ask did not complete';
+  const version = chrome.runtime.getManifest().version;
+  const browser = /Brave/.test(navigator.userAgent) || navigator.brave ? 'Brave' : 'Chromium';
+  const probe = askProbeVideo && askProbeVideo.id === S.now?.id ? askProbeVideo.status : 'not checked';
+  const body = [
+    'Retain Ask diagnostic', '', '- Extension version: ' + version, '- Browser: ' + browser,
+    '- Failure: ' + stage, '- Background check: ' + probe, '', 'What were you trying to do?', '', 'What happened?',
+    '', 'You can add a public video URL if useful. Please leave out private information.'
+  ].join('\n');
+  const query = new URLSearchParams({ title: '[Ask error] ' + stage, body });
+  return chrome.tabs.create({ url: 'https://github.com/nanduoop/retain/issues/new?' + query });
+}
+
 async function askWatchVideo(n, prompt, { review = false } = {}) {
   const tab = await currentPanelTab();
   if (!n?.id || !tab?.id || rtContext.site(tab.url).id !== n.id || S.now?.id !== n.id) {
     throw new Error('Open this video on YouTube first.');
   }
   const reply = await chrome.tabs.sendMessage(tab.id, { type: 'retain-watch-ask', id: n.id, prompt, review }, { frameId: 0 })
-    .catch(() => { throw new Error('Reload YouTube to connect Retain to its Ask panel.'); });
+    .catch(() => ({ code: 'connection', error: 'Reload YouTube to reconnect Retain to its Ask panel.' }));
   if (S.now?.id !== n.id) throw new Error('The video changed. Ask again on the current video.');
-  if (!reply?.answer) throw new Error(reply?.error || 'YouTube Ask did not return an answer.');
+  if (!reply?.answer) {
+    const code = reply?.code || 'answer';
+    const message = reply?.error || 'YouTube Ask did not return an answer.';
+    recordAskFailure(n, code, message, code === 'send' || code === 'answer' ? '' : prompt);
+    throw new Error(message);
+  }
+  S.askFailure = null;
   return reply.answer;
 }
 
@@ -527,7 +572,13 @@ let busyN = 0;
 async function run(label, fn) {
   const m = $('#msg'); busyN++; S.keepMsg = false; m.className = 'busy'; m.textContent = label;
   try { await fn(); if (!--busyN && !S.keepMsg) { m.className = ''; m.textContent = ''; } }
-  catch (e) { busyN--; m.className = 'err'; m.textContent = e.message || String(e); }
+  catch (e) {
+    busyN--;
+    const message = e.message || String(e);
+    const inlineAskError = S.tab === 'now' && S.askFailure?.id === S.now?.id && S.askFailure?.message === message;
+    m.className = inlineAskError ? '' : 'err';
+    m.textContent = inlineAskError ? '' : message;
+  }
   render();
 }
 
@@ -583,6 +634,13 @@ const acts = {
     try { chrome.runtime.sendMessage({ type: 'override', id, learning: false }); } catch (e) {}
     render();
   },
+  reportAsk: d => run('Opening the report…', () => reportAskError(d.code)),
+  copyAskPrompt: () => run('Copying the question…', async () => {
+    if (S.askFailure?.id !== S.now?.id || !S.askFailure?.prompt) return;
+    await navigator.clipboard.writeText(S.askFailure.prompt);
+    S.keepMsg = true;
+    $('#msg').textContent = 'Question copied. Paste it into YouTube Ask when available.';
+  }),
   askThisVideo: () => run('Asking YouTube…', async () => {
     const n = S.now;
     const text = await askWatchVideo(n, `What are the main things to understand from this video? Give a brief summary and three useful takeaways in ${askLanguage()}.`);
@@ -799,6 +857,12 @@ function viewNow() {
   let out = `<div class="card"><div class="title">${esc(S.pt[id] || n.title)}</div><div class="sub">${esc(n.channel)}${n.channel ? ' · ' : ''}<span id="hLine">${h.line}</span></div>`;
   const askVideo = !S.quiz && n.id === F.context?.id ? '<button class="btn" data-act="askThisVideo" style="margin-top:10px">Summarize with YouTube Ask</button>' : '';
   out += askVideo;
+  const askFailure = S.askFailure?.id === id && S.askFailure;
+  if (askFailure) {
+    out += `<div class="answer" role="status"><p class="small">${esc(askFailure.message)}</p>
+      <div class="row"><button class="btn" data-act="reportAsk" data-code="${esc(askFailure.code)}">Report error</button>
+      ${askFailure.prompt ? '<button class="btn" data-act="copyAskPrompt">Copy question</button>' : ''}</div></div>`;
+  }
   if (S.simp?.head === 'YouTube Ask') out += `<div class="answer">${esc(S.simp.text)}</div>`;
   const capture = captureView(n);
   if (n.kind === 'music') return out + musicSpectrumView() + `<button class="btn" data-act="countIt">Count as a lesson</button>${capture}</div>`;

@@ -6,6 +6,7 @@ class ListeningWordmark {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.spectrum = Array(20).fill(0);
+    this.levels = Array(20).fill(0);
     this.particles = [];
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.events = new AbortController();
@@ -121,25 +122,33 @@ class ListeningWordmark {
 
   react(levels) {
     if (!Array.isArray(levels) || !this.width || this.motion.matches) return;
-    const values = this.spectrum.map((_, index) => (levels[index] || 0) / 100);
-    const attacks = values.map((level, index) => {
-      const rise = level - this.spectrum[index];
-      this.spectrum[index] += rise * .44;
-      return Math.max(0, rise);
+    const attacks = this.spectrum.map((baseline, band) => {
+      const level = Math.min(1, Math.max(0, (levels[band] || 0) / 100));
+      const rise = Math.max(0, level - this.levels[band]);
+      this.levels[band] = level;
+      this.spectrum[band] += (level - baseline) * .20;
+      return Math.max(rise * .90, (level - baseline) * .72);
     });
-    // Match the original bars: bass on the left, treble on the right.
+    // The same frequency bins still run from bass on the left to treble on the right.
+    const now = performance.now();
     for (const p of this.particles) {
-      const localHit = Math.max(attacks[p.band], (attacks[p.band - 1] || 0) * .32, (attacks[p.band + 1] || 0) * .32);
-      if (localHit < .05) continue;
-      const kick = Math.min(210, localHit * 345) * p.mobility * (.48 + Math.random() * .52);
-      p.vx += kick * (Math.random() - .5) * .28;
-      p.vy = Math.max(-240, Math.min(p.vy, 0) - kick);
+      const localHit = Math.max(attacks[p.band], (attacks[p.band - 1] || 0) * .42, (attacks[p.band + 1] || 0) * .42);
+      const level = this.levels[p.band];
+      const resting = !p.vy && !this.contains(p.x, p.y + .25);
+      const pulse = resting && level >= .28 && now - (p.lastKick ?? -Infinity) > 180 ? (level - .20) * .28 : 0;
+      const hit = Math.max(localHit, pulse);
+      if (hit < .047) continue;
+      const kick = Math.min(328, 35 + hit * 675) * p.mobility * (.67 + Math.random() * .33);
+      p.vx += kick * (Math.random() - .5) * .23;
+      p.vy = Math.max(-365, Math.min(p.vy, -kick));
+      p.lastKick = now;
     }
     this.schedule();
   }
 
   settle(immediate = false) {
     this.spectrum.fill(0);
+    this.levels.fill(0);
     if (immediate) {
       cancelAnimationFrame(this.frame);
       this.frame = 0;
@@ -149,6 +158,7 @@ class ListeningWordmark {
         p.x = p.homeX;
         p.y = p.floorY = p.homeY;
         p.vx = p.vy = 0;
+        delete p.lastKick;
       }
       this.paint();
     } else if (this.particles.some(p => p.vx || p.vy)) {
@@ -166,7 +176,7 @@ class ListeningWordmark {
     const dt = this.last ? Math.min(.032, (now - this.last) / 1000) : .016;
     this.last = now;
     // Short steps keep a fast kick from skipping over a thin wall.
-    const steps = Math.ceil(dt / .004);
+    const steps = Math.max(1, Math.ceil(dt / .0025));
     let moving = false;
     for (let step = 0; step < steps; step++) moving = this.stepParticles(dt / steps);
     this.paint();
@@ -175,12 +185,12 @@ class ListeningWordmark {
   }
 
   stepParticles(dt) {
-    const drag = Math.exp(-3.8 * dt);
+    const drag = Math.exp(-3 * dt);
     const pointer = this.pointer;
     let moving = false;
     for (const p of this.particles) {
       let ax = 0;
-      let ay = 460;
+      let ay = 415;
       if (pointer) {
         const dx = p.x - pointer.x;
         const dy = p.y - pointer.y;
@@ -192,7 +202,7 @@ class ListeningWordmark {
         }
       }
       p.vx = Math.max(-115, Math.min(115, (p.vx + ax * dt) * drag));
-      p.vy = Math.max(-245, Math.min(245, (p.vy + ay * dt) * drag));
+      p.vy = Math.max(-365, Math.min(365, (p.vy + ay * dt) * drag));
       const nextX = p.x + p.vx * dt;
       if (this.contains(nextX, p.y)) p.x = nextX;
       else p.vx *= -.38;
