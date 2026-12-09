@@ -1,4 +1,4 @@
-// Frequency bands kick the particles away from their anchors. The panel never receives audio.
+// Audio transients lift particles inside the letter shapes. The panel receives frequency levels only.
 class ListeningWordmark {
   constructor(canvas) {
     this.canvas = canvas;
@@ -55,65 +55,59 @@ class ListeningWordmark {
     const metrics = this.ctx.measureText('Retain');
     this.x = (width + metrics.actualBoundingBoxLeft - metrics.actualBoundingBoxRight) / 2;
     this.y = (height + metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
-    this.texture = this.stipple(dpr, this.contour());
+    this.buildChambers(dpr);
     this.paint();
   }
 
-  contour() {
-    const mask = document.createElement('canvas');
-    mask.width = Math.ceil(this.width);
-    mask.height = Math.ceil(this.height);
+  buildChambers(dpr) {
+    const mask = this.mask = document.createElement('canvas');
+    mask.width = this.canvas.width;
+    mask.height = this.canvas.height;
     const ctx = mask.getContext('2d', { willReadFrequently: true });
+    ctx.scale(dpr, dpr);
     ctx.font = this.font;
     ctx.textAlign = 'center';
     ctx.fillText('Retain', this.x, this.y);
     const { data } = ctx.getImageData(0, 0, mask.width, mask.height);
-    const alpha = (x, y) => data[(y * mask.width + x) * 4 + 3];
-    const points = [];
-    for (let y = 2; y < mask.height - 2; y++) {
-      for (let x = 2; x < mask.width - 2; x++) {
-        if (alpha(x, y) < 120) continue;
-        const dx = alpha(x - 2, y) - alpha(x + 2, y);
-        const dy = alpha(x, y - 2) - alpha(x, y + 2);
-        const magnitude = Math.hypot(dx, dy);
-        if (magnitude > 95) points.push({ x, y, dx: dx / magnitude, dy: dy / magnitude });
+    this.columns = Math.floor(this.width);
+    this.rows = Math.floor(this.height);
+    this.interior = new Uint8Array(this.columns * this.rows);
+    const opaque = (x, y) => data[(Math.floor(y * dpr) * mask.width + Math.floor(x * dpr)) * 4 + 3] >= 210;
+    // Leave room for the whole ball at a wall, including corners and letter counters.
+    for (let y = 2; y < this.rows - 2; y++) {
+      for (let x = 2; x < this.columns - 2; x++) {
+        if (opaque(x, y) && opaque(x - 1.4, y) && opaque(x + 1.4, y) &&
+            opaque(x, y - 1.4) && opaque(x, y + 1.4)) {
+          this.interior[y * this.columns + x] = 1;
+        }
       }
     }
-    return points;
-  }
-
-  stipple(dpr, points) {
-    const texture = document.createElement('canvas');
-    texture.width = this.canvas.width;
-    texture.height = this.canvas.height;
-    const ctx = texture.getContext('2d');
-    ctx.scale(dpr, dpr);
-    ctx.fillStyle = '#fff';
     this.particles = [];
-    // Stable noise keeps the breaks in the white outline consistent across frames.
-    let seed = 6947;
-    const random = () => {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
-    const particleChance = Math.min(.24, 360 / points.length);
-    for (const { x, y, dx, dy } of points) {
-      const cluster = Math.sin(x * .31 + y * .14) * Math.cos(y * .27 - x * .06);
-      if (random() < .32 + cluster * .23) continue;
-      const spread = (random() - .5) * 3.1;
-      ctx.globalAlpha = .46 + random() * .47;
-      ctx.beginPath();
-      ctx.arc(x + dx * spread, y + dy * spread, .34 + random() * .52, 0, 2 * Math.PI);
-      ctx.fill();
-      if (random() > particleChance) continue;
-      const offset = 1.3 + random() * 2.1;
+    for (let x = 2; x < this.columns - 2; x += 2) {
+      const floor = this.findFloor(x);
+      if (floor < 0) continue;
+      const y = floor + .35;
       this.particles.push({
-        x: x + dx * offset, y: y + dy * offset, dx, dy,
-        offsetX: 0, offsetY: 0, vx: 0, vy: 0,
-        radius: .47 + random() * .61, mobility: .55 + random() * .9
+        x, y, homeX: x, homeY: y, vx: 0, vy: 0,
+        radius: .77 + Math.random() * .48,
+        mobility: .56 + Math.random() * .85
       });
     }
-    return texture;
+  }
+
+  contains(x, y) {
+    const col = Math.round(x);
+    const row = Math.round(y);
+    return col >= 0 && col < this.columns && row >= 0 && row < this.rows &&
+      this.interior[row * this.columns + col] === 1;
+  }
+
+  findFloor(x) {
+    // Seed the lowest usable pockets near the base of the word.
+    for (let y = Math.floor(this.height * .77); y >= Math.floor(this.height * .66); y--) {
+      if (this.contains(x, y) && this.contains(x, y - 2)) return y;
+    }
+    return -1;
   }
 
   color(strength) {
@@ -135,9 +129,9 @@ class ListeningWordmark {
     this.accent = Math.max(this.accent, Math.min(1, hit * 4.3));
     if (hit > .045) {
       for (const p of this.particles) {
-        const kick = Math.min(220, hit * 470) * p.mobility * (.45 + Math.random() * .55);
-        p.vx += kick * p.dx * .45;
-        p.vy += kick * (p.dy * .40 - .78);
+        const kick = Math.min(210, hit * 480) * p.mobility * (.48 + Math.random() * .52);
+        p.vx += kick * (Math.random() - .5) * .38;
+        p.vy = Math.max(-240, Math.min(p.vy, 0) - kick);
       }
     }
     this.schedule();
@@ -153,9 +147,13 @@ class ListeningWordmark {
       this.last = 0;
       this.warmth = 0;
       this.pointer = null;
-      for (const p of this.particles) p.offsetX = p.offsetY = p.vx = p.vy = 0;
+      for (const p of this.particles) {
+        p.x = p.homeX;
+        p.y = p.homeY;
+        p.vx = p.vy = 0;
+      }
       this.paint();
-    } else if (this.warmth || this.particles.some(p => p.offsetX || p.offsetY || p.vx || p.vy)) {
+    } else if (this.warmth || this.particles.some(p => p.vx || p.vy)) {
       this.schedule();
     }
   }
@@ -175,39 +173,49 @@ class ListeningWordmark {
     this.accent *= Math.exp(-dt * 5.8);
     if (Math.abs(target - this.warmth) < .004) this.warmth = target;
     if (this.accent < .004) this.accent = 0;
-    const moving = this.stepParticles(dt);
+    // Short steps keep a fast kick from skipping over a thin wall.
+    const steps = Math.ceil(dt / .004);
+    let moving = false;
+    for (let step = 0; step < steps; step++) moving = this.stepParticles(dt / steps);
     this.paint();
     if (moving || this.accent || Math.abs(Math.min(1, this.energy * .52 + this.accent) - this.warmth) > .004) this.schedule();
     else this.last = 0;
   }
 
   stepParticles(dt) {
-    const drag = Math.exp(-9 * dt);
+    const drag = Math.exp(-3.8 * dt);
     const pointer = this.pointer;
-    const radius = 38;
     let moving = false;
     for (const p of this.particles) {
-      let ax = -150 * p.offsetX;
-      let ay = -150 * p.offsetY;
+      let ax = 0;
+      let ay = 460;
       if (pointer) {
-        const dx = p.x + p.offsetX - pointer.x;
-        const dy = p.y + p.offsetY - pointer.y;
+        const dx = p.x - pointer.x;
+        const dy = p.y - pointer.y;
         const distance = Math.hypot(dx, dy);
-        if (distance < radius) {
-          const force = 4700 * (1 - distance / radius) ** 2;
-          ax += (distance ? dx / distance : p.dx) * force;
-          ay += (distance ? dy / distance : p.dy) * force;
+        if (distance < 28) {
+          const push = 2400 * (1 - distance / 28) ** 2;
+          ax += distance ? push * dx / distance : 0;
+          ay += distance ? push * dy / distance : -push;
         }
       }
-      p.vx = (p.vx + ax * dt) * drag;
-      p.vy = (p.vy + ay * dt) * drag;
-      p.offsetX += p.vx * dt;
-      p.offsetY += p.vy * dt;
-      if (Math.abs(p.vx) + Math.abs(p.vy) > .24 || Math.abs(ax) + Math.abs(ay) > 2) {
-        moving = true;
-      } else if (!pointer) {
-        p.offsetX = p.offsetY = p.vx = p.vy = 0;
+      p.vx = Math.max(-115, Math.min(115, (p.vx + ax * dt) * drag));
+      p.vy = Math.max(-245, Math.min(245, (p.vy + ay * dt) * drag));
+      const nextX = p.x + p.vx * dt;
+      if (this.contains(nextX, p.y)) p.x = nextX;
+      else p.vx *= -.38;
+
+      const nextY = p.y + p.vy * dt;
+      if (p.vy >= 0 && p.vy < 12 && !this.contains(p.x, p.y + .2)) {
+        p.vy = 0;
+        p.vx *= .7;
+      } else if (this.contains(p.x, nextY)) {
+        p.y = nextY;
+      } else {
+        p.vy *= -.43;
       }
+      if (Math.abs(p.vx) < .15) p.vx = 0;
+      moving ||= Boolean(p.vx || p.vy);
     }
     return moving;
   }
@@ -216,18 +224,24 @@ class ListeningWordmark {
     if (!this.ctx || !this.width) return;
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
-    ctx.drawImage(this.texture, 0, 0, this.width, this.height);
     ctx.fillStyle = this.color(this.warmth);
-    ctx.globalAlpha = .72 + this.warmth * .26;
+    ctx.globalAlpha = .82 + this.warmth * .16;
     ctx.beginPath();
     for (const p of this.particles) {
-      const x = p.x + p.offsetX;
-      const y = p.y + p.offsetY;
-      ctx.moveTo(x + p.radius, y);
-      ctx.arc(x, y, p.radius, 0, 2 * Math.PI);
+      ctx.moveTo(p.x + p.radius, p.y);
+      ctx.arc(p.x, p.y, p.radius, 0, 2 * Math.PI);
     }
     ctx.fill();
     ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(this.mask, 0, 0, this.width, this.height);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.font = this.font;
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = .9;
+    ctx.strokeStyle = '#fff';
+    ctx.strokeText('Retain', this.x, this.y);
   }
 
   dispose() {
