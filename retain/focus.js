@@ -61,6 +61,12 @@ html.rt-fs #retain-welcome { display: none; }
 }
 @keyframes retain-search-sweep { to { background-position: 100% 50%; } }
 @keyframes retain-search-icon { 0%, 100% { color: #669aff; transform: scale(.96); } 52% { color: #ffbd60; transform: scale(1.12); } }
+@media (prefers-reduced-motion: no-preference) {
+  #retain-home.rt-enter { animation: retain-feed-in 560ms cubic-bezier(.22,.8,.25,1) both; }
+  html.rt-enter-back :is(ytd-page-manager, #page-manager) { animation: retain-feed-back 560ms cubic-bezier(.22,.8,.25,1) both; }
+}
+@keyframes retain-feed-in { from { opacity: 0; transform: translateX(-7%); } to { opacity: 1; transform: none; } }
+@keyframes retain-feed-back { from { opacity: 0; transform: translateX(7%); } to { opacity: 1; transform: none; } }
 #retain-focus-transition.is-exit :is(.rt-focus-sweep,.rt-focus-indicator) { animation-direction: reverse; }
 @keyframes retain-focus-sweep { 0% { opacity: 0; transform: translateX(-45%); } 24% { opacity: 1; } 68% { opacity: .85; } 100% { opacity: 0; transform: translateX(45%); } }
 @keyframes retain-focus-indicator { 0% { opacity: 0; transform: translate(-50%, -44%) scale(.94); } 26%, 66% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -54%) scale(.98); } }
@@ -88,13 +94,14 @@ html.rt-fs #retain-welcome { display: none; }
 
   // Only the layout change waits; the sweep itself is unchanged. The page re-renders once it has finished.
   const SWEEP_MS = 690;
-  let holdUntil = 0, lastTransition = { at: -Infinity, enabled: null };
+  let holdUntil = 0, enterDirection = '', lastTransition = { at: -Infinity, enabled: null };
   function showFocusTransition(enabled) {
     const now = performance.now();
     if (lastTransition.enabled === enabled && now - lastTransition.at < 1200) return;
     lastTransition = { at: now, enabled };
     if (!document.body || reducedMotion.matches) return;
     holdUntil = now + SWEEP_MS;
+    enterDirection = enabled ? 'in' : 'back';
     setTimeout(() => apply(true), SWEEP_MS + 20);
     document.getElementById('retain-focus-transition')?.remove();
     const overlay = document.createElement('div');
@@ -299,9 +306,18 @@ html.rt-fs #retain-welcome { display: none; }
       frame = document.createElement('iframe');
       frame.id = 'retain-home'; frame.title = 'Your Retain learning feed'; frame.allow = 'clipboard-write';
       frame.src = chrome.runtime.getURL('panel.html') + '?embed=1&feed=1&theme=' + (root.hasAttribute('dark') ? 'dark' : 'light');
+      if (enterDirection === 'in') frame.classList.add('rt-enter');
+      enterDirection = '';
       document.body.appendChild(frame);
     } else if (!show && frame) frame.remove();
     root.classList.toggle('rt-study-home', !!show);
+    if (!show && enterDirection === 'back' && performance.now() >= holdUntil) {
+      enterDirection = '';
+      if (location.pathname === '/') {
+        root.classList.add('rt-enter-back');
+        setTimeout(() => root.classList.remove('rt-enter-back'), 620);
+      }
+    }
     if (show) {
       const mini = document.querySelector('ytd-mini-guide-renderer')?.getBoundingClientRect();
       const page = document.querySelector('ytd-page-manager, #page-manager')?.getBoundingClientRect();
