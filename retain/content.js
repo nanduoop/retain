@@ -224,6 +224,11 @@
   // Keep Retain below the watch title, outside YouTube's scrolling action row.
   let saveBar, saveButton, feedButton, showPanelButton, saveStatus, buttonVideo, sentVideo;
   let savedLessons = {}, sidebarHidden = false;
+  function canRetrySaved(lesson) {
+    return ['ask-unavailable', 'error', 'needs-ai', 'no-transcript'].includes(lesson?.status) ||
+      (lesson?.status === 'checking' && Date.now() - (lesson.checkedAt || lesson.savedAt) > 120000);
+  }
+
   function updateSaveButton() {
     const id = location.pathname === '/watch' ? pageId() : null;
     const metadata = id && document.querySelector('ytd-watch-metadata');
@@ -264,12 +269,14 @@
       saveBar.append(saveStatus);
       saveButton.addEventListener('click', async () => {
         const id = buttonVideo;
-        if (!id || id !== pageId() || sentVideo === id || savedLessons[id]) return;
+        if (!id || id !== pageId() || sentVideo === id) return;
+        const retry = canRetrySaved(savedLessons[id]);
+        if (savedLessons[id] && !retry) return;
         sentVideo = id;
         saveStatus.textContent = '';
         updateSaveButton();
         try {
-          const reply = await chrome.runtime.sendMessage({ type: 'saved-lesson', id, title: pageTitle(), channel: pageChannel(), duration: vid()?.duration });
+          const reply = await chrome.runtime.sendMessage({ type: 'saved-lesson', action: retry ? 'retry' : undefined, id, title: pageTitle(), channel: pageChannel(), duration: vid()?.duration });
           if (!reply?.ok) throw new Error(reply?.error);
           const data = await get('savedLessons');
           savedLessons = data.savedLessons || {};
@@ -285,8 +292,9 @@
     if (id !== buttonVideo) saveStatus.textContent = '';
     buttonVideo = id;
     const saved = Boolean(savedLessons[id]), sending = sentVideo === id;
-    saveButton.textContent = saved ? 'Saved for later' : sending ? 'Saving…' : 'Save for later';
-    saveButton.disabled = saved || sending;
+    const retry = canRetrySaved(savedLessons[id]);
+    saveButton.textContent = sending ? 'Saving…' : retry ? 'Check again' : saved ? 'Saved for later' : 'Save for later';
+    saveButton.disabled = sending || (saved && !retry);
     feedButton.hidden = !saved;
     showPanelButton.hidden = !sidebarHidden;
     const music = cur?.id === id ? currentKind(cur) === 'music' : rtContext.video(videoInfo(id, 0)) === 'music';

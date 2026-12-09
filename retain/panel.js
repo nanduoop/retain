@@ -38,7 +38,7 @@ if (nativeYouTubeSearch && Q.has('search')) {
 
 const S = {
   tab: Q.has('settings') ? 'settings' : Q.has('feed') ? 'feed' : 'now',
-  settings: { provider: 'anthropic', key: '', model: 'claude-haiku-5-5', base: 'https://api.openai.com/v1', lang: 'simple English', goal: 30, background_ai: false, auto_build: true, plain_thumbs: true, own_ai: 'chatgpt', style: '', mem_sync: false, ugly_on: true, ugly_instagram: true, ugly_facebook: true, ugly_x: true, ugly_tiktok: true, ugly_reddit: true, no_shorts: true, smart_titles: true, focus_on: false },
+  settings: { provider: 'anthropic', key: '', model: 'claude-haiku-5-5', base: 'https://api.openai.com/v1', lang: 'simple English', goal: 30, background_ai: false, watch_api: false, auto_build: true, plain_thumbs: true, own_ai: 'chatgpt', style: '', mem_sync: false, ugly_on: true, ugly_instagram: true, ugly_facebook: true, ugly_x: true, ugly_tiktok: true, ugly_reddit: true, no_shorts: true, smart_titles: true, focus_on: false },
   tracks: ['Inbox'], lib: [], v: {}, w: {}, learningChoices: {}, days: {}, pt: {}, plans: [], planActive: null,
   tutor: { goal: '', level: 'beginner', mins: 30, form: false },
   now: null, prep: null, tx: null, quiz: null, simp: null, needPaste: false, openTerm: null, liveKey: '', autoTried: {}, mem: {}, seen: new Set(), bytes: null, confirmForget: false,
@@ -190,7 +190,7 @@ async function setNow(now, force) {
 // Build the structure without being asked, once per video, so word suggestions are ready.
 async function maybeAutoBuild() {
   const n = S.now;
-  if (!n || n.verdict === 'no' || n.kind === 'music' || S.settings.background_ai !== true || S.settings.auto_build === false || !S.settings.key || S.prep || !S.v[n.id] || (n.dur || 0) < 120 || S.autoTried[n.id]) return;
+  if (!n || n.verdict === 'no' || n.kind === 'music' || S.settings.background_ai !== true || useYouTubeAsk(n) || S.settings.auto_build === false || !S.settings.key || S.prep || !S.v[n.id] || (n.dur || 0) < 120 || S.autoTried[n.id]) return;
   S.autoTried[n.id] = true;
   const lk = 'lock:' + n.id, r = await get([lk, 'prep:' + n.id]);
   if (r['prep:' + n.id]) { S.prep = r['prep:' + n.id]; if (S.tab === 'now') render(); return; }
@@ -399,6 +399,24 @@ async function openOwn(prompt, prefill, which) {
   await chrome.tabs.create({ url: url + q });
   m.textContent = copied ? `Opened ${name}. The prompt is copied: paste it if the box is empty.` : `Opened ${name}, but copying the prompt was blocked.`;
 }
+function useYouTubeAsk(now = S.now) {
+  return S.settings.watch_api !== true && !!now?.id && !F.context?.embedded;
+}
+
+async function askWatchVideo(n, prompt, { review = false } = {}) {
+  const tab = await currentPanelTab();
+  if (!n?.id || !tab?.id || rtContext.site(tab.url).id !== n.id || S.now?.id !== n.id) {
+    throw new Error('Open this video on YouTube first.');
+  }
+  const reply = await chrome.tabs.sendMessage(tab.id, { type: 'retain-watch-ask', id: n.id, prompt, review }, { frameId: 0 })
+    .catch(() => { throw new Error('Reload YouTube to connect Retain to its Ask panel.'); });
+  if (S.now?.id !== n.id) throw new Error('The video changed. Ask again on the current video.');
+  if (!reply?.answer) throw new Error(reply?.error || 'YouTube Ask did not return an answer.');
+  return reply.answer;
+}
+
+const askLanguage = () => (S.settings.lang || 'simple English').slice(0, 70);
+
 async function structurePrompt() {
   const n = S.now, tx = await ensureTx(), lang = S.settings.lang || 'simple English';
   const cps = Math.max(2, Math.min(6, Math.round((n.dur || 600) / 60 / 8)));
@@ -418,6 +436,13 @@ ${memPrompt()}
   return { sys, user };
 }
 async function buildStructure() {
+  if (useYouTubeAsk()) {
+    const answer = await askWatchVideo(S.now, `Make a brief study outline for this video in ${askLanguage()}. Use the video only. Return valid JSON with summary (string), outline (4–6 objects with numeric t in seconds and title), terms (up to 6 objects with t, term, simple), and checkpoints (up to 3 objects with t and questions, each question with q, 4 options, zero-based answer, and why). Keep all text short.`);
+    const structure = parseJSON(answer);
+    if (!Array.isArray(structure.outline) || !structure.outline.length) throw new Error('The outline could not be imported. The answer is still in YouTube Ask.');
+    await applyStructure(structure);
+    return;
+  }
   const q = await structurePrompt();
   await applyStructure(parseJSON(await ai(q.sys, q.user, 8000)));
 }
@@ -442,6 +467,17 @@ async function applyStructure(p) {
 }
 async function simplify(mode) {
   const n = S.now, lang = S.settings.lang || 'simple English';
+  if (useYouTubeAsk(n)) {
+    const term = S.draft.term.trim();
+    if (mode !== 'last' && !term) throw new Error('Type the word or phrase you want explained.');
+    if (mode !== 'last') memTouch(term, 'need');
+    const request = mode === 'last'
+      ? `Explain what was said or shown from ${clock(Math.max(0, n.t - 60))} to ${clock(n.t)}. Briefly define any difficult words in that segment.`
+      : `Explain ${JSON.stringify(term)} as it is used around ${clock(n.t)} in this video.`;
+    const text = await askWatchVideo(n, `${request} Use ${askLanguage()} and one concrete example if it helps.`);
+    S.simp = { head: mode === 'last' ? 'Last minute' : term, text };
+    return;
+  }
   const sys = `You explain things from a video to a learner in ${lang}. Short sentences, everyday words, one concrete example if it helps. No preamble. Under 120 words. ${memPrompt()}`;
   if (mode === 'last') {
     await ensureTx();
@@ -459,10 +495,18 @@ async function simplify(mode) {
 async function gradeExplain() {
   const n = S.now, mine = S.draft.explain.trim();
   if (mine.length < 40) throw new Error('Write a few sentences on what you understood first.');
-  const tx = await ensureTx(), lang = S.settings.lang || 'simple English';
-  const sys = 'You grade a learner\'s explanation of a video against its transcript. Be strict and fair: reward correct ideas in their own words, do not reward vague or copied wording. Reply with one valid JSON object and nothing else.';
-  const user = `Video: "${n.title}".\nTranscript:\n${txText(tx, 70000)}\n\nLearner's explanation:\n${mine}\n\nReturn JSON: {"score": 0-100 for how well they understood the main ideas, "got": up to 4 short points they understood correctly, "missed": up to 4 short points they missed or got wrong, "feedback": two sentences in ${lang} on what to rewatch or rethink}.`;
-  const g = parseJSON(await ai(sys, user, 900));
+  let answer;
+  if (useYouTubeAsk(n)) {
+    const msg = $('#msg');
+    msg.textContent = 'Review your explanation and click Send in YouTube Ask.';
+    answer = await askWatchVideo(n, `Check this learner explanation against the video: ${JSON.stringify(mine)}. Return only JSON with score (0–100), got (array of correct ideas), missed (array of gaps), and feedback (short string in ${askLanguage()}).`, { review: true });
+  } else {
+    const tx = await ensureTx(), lang = S.settings.lang || 'simple English';
+    const sys = 'You grade a learner\'s explanation of a video against its transcript. Be strict and fair: reward correct ideas in their own words, do not reward vague or copied wording. Reply with one valid JSON object and nothing else.';
+    const user = `Video: "${n.title}".\nTranscript:\n${txText(tx, 70000)}\n\nLearner's explanation:\n${mine}\n\nReturn JSON: {"score": 0-100 for how well they understood the main ideas, "got": up to 4 short points they understood correctly, "missed": up to 4 short points they missed or got wrong, "feedback": two sentences in ${lang} on what to rewatch or rethink}.`;
+    answer = await ai(sys, user, 900);
+  }
+  const g = parseJSON(answer);
   S.v[n.id].explain = { score: Math.max(0, Math.min(100, Math.round(Number(g.score) || 0))), got: (g.got || []).map(String), missed: (g.missed || []).map(String), feedback: String(g.feedback || ''), ts: Date.now() };
   await saveV(n.id);
 }
@@ -539,6 +583,11 @@ const acts = {
     try { chrome.runtime.sendMessage({ type: 'override', id, learning: false }); } catch (e) {}
     render();
   },
+  askThisVideo: () => run('Asking YouTube…', async () => {
+    const n = S.now;
+    const text = await askWatchVideo(n, `What are the main things to understand from this video? Give a brief summary and three useful takeaways in ${askLanguage()}.`);
+    S.simp = { head: 'YouTube Ask', text };
+  }),
   explain: () => (S.draft.term.trim() ? acts.simplify() : acts.simplifyLast()),
   customAI: () => { S.menu = !S.menu; render(); if (S.menu && M && !calm()) M.animate('#ownMenu', { opacity: [0, 1], transform: ['translateY(-6px)', 'translateY(0px)'] }, { duration: .22 }); },
   ownPick: d => { S.menu = false; return d.ai === 'x' ? 0 : (S.draft.term.trim() ? acts.ownTerm(d, null, d.ai) : acts.ownLast(d, null, d.ai)); },
@@ -748,6 +797,9 @@ function viewNow() {
   if (n.id.startsWith('shorts:')) return `<div class="card"><div class="title">Shorts</div><p class="small">Shorts are counted as drift, not learning.</p></div>`;
   const id = n.id, v = n.verdict === 'no' ? null : S.v[id], h = headNumbers();
   let out = `<div class="card"><div class="title">${esc(S.pt[id] || n.title)}</div><div class="sub">${esc(n.channel)}${n.channel ? ' · ' : ''}<span id="hLine">${h.line}</span></div>`;
+  const askVideo = !S.quiz && n.id === F.context?.id ? '<button class="btn" data-act="askThisVideo" style="margin-top:10px">Summarize with YouTube Ask</button>' : '';
+  out += askVideo;
+  if (S.simp?.head === 'YouTube Ask') out += `<div class="answer">${esc(S.simp.text)}</div>`;
   const capture = captureView(n);
   if (n.kind === 'music') return out + musicSpectrumView() + `<button class="btn" data-act="countIt">Count as a lesson</button>${capture}</div>`;
   if (!v) {
@@ -770,7 +822,7 @@ function viewNow() {
   out += `<div class="seg" role="tablist">${[['live', 'While watching'], ['outline', 'Outline'], ['check', 'Check'], ['recap', 'Recap']].map(([k, l]) => `<button role="tab" aria-selected="${sec === k}" class="${sec === k ? 'on' : ''}" data-act="nowTab" data-k="${k}">${l}</button>`).join('')}</div>`;
   if (sec === 'recap') return out + recapView(id);
 
-  const needBuild = () => `<div class="card"><h3>Structure</h3><p class="small" style="margin:0 0 10px">${S.settings.key ? 'Outline, hard words and checkpoints for this video.' : 'Add an AI key in Settings (⚙) to get the outline, hard words and checkpoints.'}</p><button class="btn pri" data-act="build">Build structure</button>` +
+  const needBuild = () => `<div class="card"><h3>Structure</h3><p class="small" style="margin:0 0 10px">${useYouTubeAsk(n) ? 'Get an outline, key terms, and checkpoints from YouTube Ask.' : S.settings.key ? 'Outline, hard words and checkpoints for this video.' : 'Add an AI key in Settings (⚙) to get the outline, hard words and checkpoints.'}</p><button class="btn pri" data-act="build">Build structure</button>` +
     `<details style="margin-top:12px"><summary>Use my own ${ownName()} instead (no key)</summary><p class="small" style="margin:6px 0">1. The button copies the prompt and opens ${ownName()}. Paste and send it there. 2. Copy its whole answer and paste it below.</p><div class="row"><button class="btn" data-act="ownStructure">Copy prompt and open ${ownName()}</button></div><textarea data-bind="own" style="margin-top:6px" placeholder="Paste ${ownName()}'s answer here">${esc(S.draft.own)}</textarea><div class="row" style="margin-top:6px"><button class="btn" data-act="ownImport">Import</button></div></details>` +
     (S.needPaste ? `<div style="margin-top:12px"><textarea data-bind="paste" placeholder="Paste the transcript here (on the video's YouTube page: description → Show transcript → Copy Transcript)">${esc(S.draft.paste)}</textarea><div class="row" style="margin-top:6px"><button class="btn" data-act="usePaste">Use pasted transcript</button></div></div>` : '') + `</div>`;
 
@@ -779,7 +831,7 @@ function viewNow() {
     else if (!S.prep) out += needBuild();
     out += `<div class="card"><h3>Didn't get something?</h3><input class="grow" type="text" data-bind="term" value="${esc(S.draft.term)}" placeholder="A word or phrase (or leave empty for the last minute)" style="width:100%"><div class="row" style="margin-top:10px;flex-wrap:nowrap"><button class="btn pri big" data-act="explain">Explain</button><button class="btn big2" data-act="customAI" aria-expanded="${!!S.menu}">Custom AI ▾</button></div>` +
       (S.menu ? `<div id="ownMenu" class="menu">${[['chatgpt', 'ChatGPT'], ['gemini', 'Gemini'], ['claude', 'Claude'], ['copy', 'Copy prompt only']].map(([k, l]) => `<button data-act="ownPick" data-ai="${k}">${l}${k === 'copy' ? '<span class="small muted"> · no new tab, paste into your extension</span>' : ' ↗'}</button>`).join('')}</div>` : '') +
-      (S.simp ? `<div class="answer"><b>${esc(S.simp.head)}</b>\n${esc(S.simp.text)}</div>` : '') + `</div>`;
+      (S.simp && S.simp.head !== 'YouTube Ask' ? `<div class="answer"><b>${esc(S.simp.head)}</b>\n${esc(S.simp.text)}</div>` : '') + `</div>`;
   } else if (sec === 'outline') {
     if (!S.prep) out += needBuild();
     else {
@@ -915,9 +967,10 @@ function viewSettings() {
     <label>Explain things in<input type="text" data-set="lang" value="${esc(s.lang)}"></label>
     <label>How I like answers (added to every AI request)<textarea data-set="style" placeholder="e.g. short, blunt, with one real-world example, no jargon">${esc(s.style)}</textarea></label>
     <label>My own AI, for the "↗" buttons that open a real tab<select data-set="own_ai">${Object.keys(OWN).map(k => `<option value="${k}"${s.own_ai === k ? ' selected' : ''}>${OWN[k][0]}</option>`).join('')}</select></label>
+    <label class="chk"><input type="checkbox" data-set="watch_api"${s.watch_api === true ? ' checked' : ''}> Use my API key for watch-page study tools instead of YouTube Ask</label>
     <label class="chk"><input type="checkbox" data-set="background_ai"${s.background_ai === true ? ' checked' : ''}> Allow automatic AI requests</label>
     <p class="small">When off, video detection, title cleanup, and feed checks use local rules. AI search, Tutor, and study tools still work when you use them.</p>
-    <label class="chk"><input type="checkbox" data-set="auto_build"${s.auto_build !== false ? ' checked' : ''}> Build study outlines automatically when background AI is on</label>
+    <label class="chk"><input type="checkbox" data-set="auto_build"${s.auto_build !== false ? ' checked' : ''}> Build study outlines automatically when API-based watch tools and background AI are on</label>
     <h3 style="margin-top:12px">Tracking</h3>
     <label>Daily learning goal (minutes)<input type="number" min="5" max="600" data-set="goal" value="${esc(s.goal)}"></label>
     <label class="chk"><input type="checkbox" data-set="mem_sync"${s.mem_sync ? ' checked' : ''}> Back up the word memory to my Google account (Chrome sync)</label>

@@ -103,11 +103,12 @@ chrome.tabs.onUpdated.addListener((_id, changes, tab) => {
 });
 
 const savedLessonStatus = {
-  checking: 'Reading the transcript…',
+  checking: 'Checking what this video teaches…',
+  'ask-unavailable': 'Saved. Open the video and choose Check again to retry with YouTube Ask.',
   'no-transcript': 'YouTube has no transcript available for this video.',
   'needs-ai': 'Add an AI key in Retain Settings to see what this video teaches.',
-  'no-takeaways': 'No clear learning takeaways were found in the transcript.',
-  interrupted: 'The transcript check was interrupted.',
+  'no-takeaways': 'No clear learning takeaways were found for this video.',
+  interrupted: 'The check was interrupted.',
   error: 'The analysis could not finish.'
 };
 
@@ -117,11 +118,11 @@ function feedCard(v, primary = false, condensed = false) {
   const saved = v.type === 'saved' || v.savedToStack;
   const suggestion = v.type === 'suggestion';
   const research = v.type === 'research';
-  const canCopy = v.proof || v.hasTranscript || (saved && ['ready', 'needs-ai', 'no-takeaways'].includes(v.status));
-  const retry = saved && ['needs-ai', 'no-transcript', 'interrupted', 'error'].includes(v.status);
+  const canCopy = v.proof || v.hasTranscript || (saved && ['ready', 'needs-ai', 'no-takeaways', 'ask-unavailable'].includes(v.status));
+  const retry = saved && ['ask-unavailable', 'needs-ai', 'no-transcript', 'interrupted', 'error'].includes(v.status);
   const copy = canCopy ? button('copyFeedTranscript', 'Copy transcript') : '';
   const actions = [
-    retry && button('retrySavedLesson', 'Check again'),
+    retry && (S.settings.watch_api === true ? button('retrySavedLesson', 'Check again') : button('open', 'Open to check with Ask')),
     saved && button('removeSavedLesson', 'Remove from saved'),
     suggestion && button('saveFeed', 'Save to Library'),
     suggestion && button('hideFeed', 'Hide'),
