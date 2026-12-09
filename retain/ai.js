@@ -76,14 +76,42 @@
     return text;
   }
 
-  // settings: { provider, key, model, base, style }
-  self.rtAI = function (settings, system, user, maxTokens, { signal } = {}) {
-    if (!settings || !settings.key) return Promise.reject(new Error('Add your AI API key in Settings (⚙) first, or use the "my own AI" buttons.'));
-    if (settings.style) system += '\n\nThe learner wrote this about how they like answers. Follow it for every explanation you write: ' + settings.style;
-    return spaced(settings, async () => {
-      try { return await once(settings, system, user, maxTokens, signal); }
-      catch (e) { if (e.status === 429 && !signal?.aborted) { await wait(9000); return once(settings, system, user, maxTokens, signal); } throw e; }   // one retry when rate limited
+  // settings: { provider, key, model, base, style, fallbacks: [{ provider, key, model, base }] }
+  // Backup keys are tried in order when the main one fails. A key that was refused or rate limited
+  // is skipped for a minute so the next call does not wait on it again.
+  const cooling = new Map();
+  const coolKey = c => c.provider + '|' + (c.base || '') + '|' + c.model + '|' + c.key.slice(-6);
+  const skippable = e => [401, 402, 403, 404, 429].includes(e.status);
+  async function attempt(c, system, user, maxTokens, signal, isLast) {
+    return spaced(c, async () => {
+      try { return await once(c, system, user, maxTokens, signal); }
+      catch (e) { if (e.status === 429 && isLast && !signal?.aborted) { await wait(9000); return once(c, system, user, maxTokens, signal); } throw e; }   // one retry when rate limited, only if nothing else is left to try
     });
+  }
+  self.rtAI = async function (settings, system, user, maxTokens, { signal } = {}) {
+    if (!settings || !settings.key) throw new Error('Add your AI API key in Settings (⚙) first, or use the "my own AI" buttons.');
+    if (settings.style) system += '\n\nThe learner wrote this about how they like answers. Follow it for every explanation you write: ' + settings.style;
+    const backups = (Array.isArray(settings.fallbacks) ? settings.fallbacks : []).filter(f => f && f.key && f.model);
+    const all = [settings, ...backups.map(f => ({ ...f, style: settings.style }))];
+    const live = all.filter(c => (cooling.get(coolKey(c)) || 0) < Date.now());
+    const order = live.length ? live : all;   // if everything is cooling down, try anyway
+    const errors = [];
+    for (let i = 0; i < order.length; i++) {
+      const c = order[i];
+      try {
+        const text = await attempt(c, system, user, maxTokens, signal, i === order.length - 1);
+        cooling.delete(coolKey(c));
+        return text;
+      } catch (e) {
+        if (signal?.aborted || e.name === 'AbortError') throw e;
+        if (skippable(e)) cooling.set(coolKey(c), Date.now() + 60000);
+        errors.push((i === 0 ? 'Main key' : 'Backup key ' + i) + ' (' + c.provider + '): ' + e.message);
+        if (i === order.length - 1) {
+          if (order.length === 1) throw e;
+          throw new Error('All ' + order.length + ' AI keys failed. ' + errors.join(' | '));
+        }
+      }
+    }
   };
 
   self.rtParse = function (text) {

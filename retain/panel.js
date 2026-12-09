@@ -731,6 +731,17 @@ const acts = {
   },
   delTrack: async d => { S.tracks = S.tracks.filter(t => t !== d.name); if (!S.tracks.length) S.tracks = ['Inbox']; await set({ tracks: S.tracks }); render(); },
   addLinks: () => run('Adding videos…', addLinks),
+  addFallback: () => {
+    const st = readSettingsForm({ ...S.settings });
+    if ((st.fallbacks || []).length >= 3) return;
+    st.fallbacks = [...(st.fallbacks || []), { preset: 'aistudio', ...fallbackPreset('aistudio'), key: '' }];
+    S.settings = st; render();
+  },
+  removeFallback: d => {
+    const st = readSettingsForm({ ...S.settings });
+    st.fallbacks = (st.fallbacks || []).filter((_f, i) => i !== Number(d.i));
+    S.settings = st; render();
+  },
   freeKey: d => {
     const preset = FREE_PROVIDERS[d.p];
     if (!preset) return;
@@ -773,12 +784,29 @@ const acts = {
     }
   },
   exportData: async () => {
-    const all = await get(null); if (all.settings) all.settings = { ...all.settings, key: '' };
+    const all = await get(null); if (all.settings) all.settings = { ...all.settings, key: '', fallbacks: (all.settings.fallbacks || []).map(f => ({ ...f, key: '' })) };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(all)], { type: 'application/json' }));
     a.download = 'retain-backup-' + dkey(new Date()) + '.json'; a.click();
   }
 };
+// Backup key presets: the three free options plus the paid providers.
+const FALLBACK_PRESETS = {
+  aistudio: { label: 'Google AI Studio (free)', provider: 'gemini', model: 'gemini-3.5-flash', base: '' },
+  groq: { label: 'Groq (free)', provider: 'openai', model: 'llama-3.3-70b-versatile', base: 'https://api.groq.com/openai/v1' },
+  openrouter: { label: 'OpenRouter', provider: 'openai', model: 'meta-llama/llama-3.3-70b-instruct:free', base: 'https://openrouter.ai/api/v1' },
+  anthropic: { label: 'Anthropic (Claude)', provider: 'anthropic', model: 'claude-haiku-5-5', base: '' },
+  muse: { label: 'Meta Muse', provider: 'muse', model: 'muse-spark-1.3', base: '' },
+  openai: { label: 'OpenAI-compatible (custom)', provider: 'openai', model: '', base: 'https://api.openai.com/v1' }
+};
+const fallbackPreset = k => { const { provider, model, base } = FALLBACK_PRESETS[k]; return { provider, model, base }; };
+function readFallbacks(old = []) {
+  return [...document.querySelectorAll('[data-fb-row]')].map(row => {
+    const i = Number(row.dataset.fbRow), field = f => row.querySelector(`[data-fb="${f}"]`)?.value.trim() || '';
+    const preset = FALLBACK_PRESETS[field('preset')] ? field('preset') : 'openai';
+    return { preset, provider: FALLBACK_PRESETS[preset].provider, model: field('model'), base: field('base'), key: field('key') || old[i]?.key || '' };
+  });
+}
 // Free-tier providers. Model names change; they stay editable and Test API Key checks them.
 const FREE_PROVIDERS = {
   aistudio: { name: 'Google AI Studio', provider: 'gemini', model: 'gemini-3.5-flash', base: 'https://api.openai.com/v1', keyUrl: 'https://aistudio.google.com/apikey' },
@@ -801,6 +829,7 @@ function readSettingsForm(target = {}) {
     target.provider = 'muse';
     const p = document.querySelector('[data-set="provider"]'); if (p) p.value = 'muse';
   }
+  if (document.querySelector('[data-fb-row]')) target.fallbacks = readFallbacks(S.settings.fallbacks);
   const nextModel = defaultModelFor(target.provider, target.model || '');
   if (nextModel !== target.model) {
     target.model = nextModel;
@@ -824,6 +853,11 @@ document.addEventListener('input', e => {
   }
 });
 document.addEventListener('change', e => {
+  if (e.target.dataset?.fb === 'preset') {
+    const row = e.target.closest('[data-fb-row]'), pre = FALLBACK_PRESETS[e.target.value];
+    row.querySelector('[data-fb="model"]').value = pre.model; row.querySelector('[data-fb="base"]').value = pre.base;
+    return;
+  }
   if (e.target.dataset && e.target.dataset.set === 'provider') {
     const m = document.querySelector('[data-set="model"]');
     if (m) m.value = defaultModelFor(e.target.value, m.value.trim());
@@ -833,7 +867,10 @@ document.addEventListener('change', e => {
   if (e.target.dataset.move) { const v = S.v[e.target.dataset.move]; if (v) { v.track = e.target.value; saveV(v.id); } return; }
   if (e.target.id === 'importFile' && e.target.files[0]) run('Importing…', async () => {
     const data = JSON.parse(await e.target.files[0].text());
-    if (data.settings) data.settings.key = data.settings.key || S.settings.key;
+    if (data.settings) {
+      data.settings.key = data.settings.key || S.settings.key;
+      data.settings.fallbacks = (data.settings.fallbacks || []).map((f, i) => ({ ...f, key: f.key || S.settings.fallbacks?.[i]?.key || '' }));
+    }
     await set(data); await loadAll();
   });
 });
@@ -1077,6 +1114,14 @@ function viewSettings() {
     <label>Model<input type="text" list="models" data-set="model" value="${esc(s.model)}"></label><datalist id="models"><option value="gemini-3.5-flash"><option value="gemini-3.5-flash-lite"><option value="gemini-2.5-flash"><option value="muse-spark-1.3"><option value="muse-spark-1.2"><option value="muse-spark-1.1"><option value="muse-ember-1.0"><option value="muse-wonder-1.0"><option value="claude-haiku-5-5"><option value="claude-sonnet-5-5"></datalist>
     <div class="row" style="margin-bottom:10px"><button class="btn" type="button" data-act="testAI">Test API Key</button></div>
     <label>Base URL (OpenAI-compatible only; Muse and Gemini ignore it)<input type="text" data-set="base" value="${esc(s.base)}"></label>
+    <div class="small" style="margin:6px 0">Backup keys: if the main key fails or hits its limit, Retain tries these in order.</div>
+    ${(s.fallbacks || []).map((f, i) => `<div data-fb-row="${i}" style="border:1px solid var(--line, #8883);border-radius:8px;padding:8px;margin-bottom:8px">
+      <label>Backup ${i + 1}<select data-fb="preset">${Object.entries(FALLBACK_PRESETS).map(([k, v]) => `<option value="${k}"${(f.preset || 'openai') === k ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
+      <label>API key<input type="password" data-fb="key" autocomplete="new-password" placeholder="${f.key ? 'Saved. Leave blank to keep it' : 'Paste the key'}"></label>
+      <label>Model<input type="text" data-fb="model" value="${esc(f.model || '')}"></label>
+      <label>Base URL (OpenAI-compatible only)<input type="text" data-fb="base" value="${esc(f.base || '')}"></label>
+      <button class="btn" type="button" data-act="removeFallback" data-i="${i}">Remove backup ${i + 1}</button></div>`).join('')}
+    ${(s.fallbacks || []).length < 3 ? '<div class="row" style="margin-bottom:10px"><button class="btn" type="button" data-act="addFallback">Add a backup key</button></div>' : ''}
     <label>Explain things in<input type="text" data-set="lang" value="${esc(s.lang)}"></label>
     <label>How I like answers (added to every AI request)<textarea data-set="style" placeholder="e.g. short, blunt, with one real-world example, no jargon">${esc(s.style)}</textarea></label>
     <label>My own AI, for the "↗" buttons that open a real tab<select data-set="own_ai">${Object.keys(OWN).map(k => `<option value="${k}"${s.own_ai === k ? ' selected' : ''}>${OWN[k][0]}</option>`).join('')}</select></label>
