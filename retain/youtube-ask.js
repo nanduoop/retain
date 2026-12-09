@@ -126,12 +126,20 @@
       const question = normalize(prompt);
       const prior = matchingTurns(items(), question).length;
 
-      if (field.isContentEditable) field.textContent = prompt;
-      else {
-        const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-        Object.getOwnPropertyDescriptor(prototype, 'value').set.call(field, prompt);
+      // YouTube keeps Send disabled until it sees real typing, so a scripted value alone is not enough.
+      // execCommand fires the same trusted input events a keystroke would; fall back to setting the value.
+      field.focus({ preventScroll: true });
+      if (field.select) field.select(); else document.getSelection().selectAllChildren(field);
+      let typed = false;
+      try { typed = document.execCommand('insertText', false, prompt); } catch { /* fall back below */ }
+      if ((field.value ?? field.innerText).trim() !== prompt.trim()) {
+        if (field.isContentEditable) field.textContent = prompt;
+        else {
+          const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(prototype, 'value').set.call(field, prompt);
+        }
+        field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: prompt }));
       }
-      field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: prompt }));
       const send = await until(id, 2800, () => {
         const scope = field.form || field.closest('form, [data-ask-composer]') || panel();
         return [...(scope?.querySelectorAll('button[aria-label="Send"], button[type="submit"], [role="button"][aria-label="Send"]') || [])].find(usable);
