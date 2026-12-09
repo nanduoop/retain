@@ -58,8 +58,11 @@ async function classify(m, force) {
   const cls = await load('cls'), st = await settings(), old = cls[m.id];
   let v = rules(m);
   const allowAI = Boolean(st.key && (force || st.background_ai === true));
-  const preference = (await get('learning:' + m.id))['learning:' + m.id];
-  if (typeof preference === 'boolean') return choiceVerdict(preference, v.kind);
+  const labels = await get(['learning:' + m.id, 'ask-music:' + m.id]);
+  const preference = labels['learning:' + m.id];
+  const askMusic = labels['ask-music:' + m.id] === true;
+  if (typeof preference === 'boolean') return choiceVerdict(preference, askMusic ? 'music' : v.kind);
+  if (askMusic) return { learning: false, kind: 'music', reason: 'YouTube Ask identified a song or performance.', topic: '', src: 'youtube-ask' };
   // Recheck earlier AI rejections that never distinguished music from other videos.
   const needsKind = allowAI && old?.[4] === 'ai' && !old[0] && old[7] !== 1;
   const matchesRules = !allowAI && Boolean(old?.[0]) === v.learning && old?.[6] === v.kind;

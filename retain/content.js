@@ -37,10 +37,10 @@
   const pageChannel = () => (document.querySelector('ytd-watch-metadata ytd-channel-name a, #owner ytd-channel-name a, .ytp-title-expanded-title a')?.textContent || '').trim();
 
   async function load(id) {
-    const k = await get(['v:' + id, 'w:' + id, 'prep:' + id, 'learning:' + id]);
+    const k = await get(['v:' + id, 'w:' + id, 'prep:' + id, 'learning:' + id, 'ask-music:' + id]);
     const w = k['w:' + id] || { sec: 0, buckets: [], maxPos: 0, rewinds: 0, first: Date.now() };
     cur = {
-      id, inLib: !!k['v:' + id], cpDone: k['v:' + id]?.cpDone || {}, preference: k['learning:' + id],
+      id, inLib: !!k['v:' + id], cpDone: k['v:' + id]?.cpDone || {}, preference: k['learning:' + id], askMusic: k['ask-music:' + id] === true,
       cps: (k['prep:' + id]?.checkpoints || []).map(c => c.t),
       w, bset: new Set(w.buckets), learn: 0, drift: 0, pre: 0, isShort: id.startsWith('shorts:'), lastT: null, dirty: false,
       cls: k['v:' + id] ? 'yes' : null, why: '', topic: k['v:' + id]?.topic || '', kind: '', src: ''
@@ -50,6 +50,7 @@
   function currentKind(c) {
     if (c.isShort) return 'shorts';
     if (c.preference === true) return 'learning';
+    if (c.askMusic) return 'music';
     if (c.preference === false) return c.kind === 'learning' ? 'unknown' : c.kind;
     if (c.kind === 'music' || c.entertainment) return c.kind;
     return c.inLib ? 'learning' : c.kind;
@@ -57,11 +58,11 @@
 
   function currentVerdict(c) {
     if (c.preference === true) return 'yes';
-    if (c.preference === false || c.kind === 'music' || c.entertainment) return 'no';
+    if (c.preference === false || c.askMusic || c.kind === 'music' || c.entertainment) return 'no';
     return c.cls;
   }
 
-  // After 10 seconds of playback the AI (in the background worker) decides whether the video is learning.
+  // After 10 seconds, the worker checks whether playback counts as learning.
   // Learning: added to the library and the buffered seconds are credited. Not learning: counted as drift.
   const meta = sel => document.querySelector('meta[' + sel + ']')?.content || '';
   function videoInfo(id, dur) {
@@ -82,7 +83,7 @@
         if (cur === c) c.cls = null;
         return;
       }
-      if (cur !== c || c.preference !== undefined || c.kind === 'music') return;   // navigated away; the worker has cached the verdict anyway
+      if (cur !== c || c.preference !== undefined || currentKind(c) === 'music') return;   // navigated away; the worker has cached the verdict anyway
       c.why = resp.reason || ''; c.topic = resp.topic || ''; c.src = resp.src || ''; c.kind = resp.kind || c.kind;
       if (resp.learning) {
         try { await autoAdd(c, item); } catch { c.cls = null; return; }
@@ -218,6 +219,11 @@
       cur.cpDone = entry?.cpDone || {}; cur.cls = cur.inLib ? 'yes' : 'no';
     }
     if (ch[pk]) cur.cps = (ch[pk].newValue?.checkpoints || []).map(c => c.t);
+    if (ch['ask-music:' + cur.id]) {
+      cur.askMusic = ch['ask-music:' + cur.id].newValue === true;
+      if (!EMBED) updateSaveButton();
+      tick(true);
+    }
     if (ch['learning:' + cur.id]) cur.preference = ch['learning:' + cur.id].newValue;
   });
 

@@ -39,10 +39,10 @@ if (nativeYouTubeSearch && Q.has('search')) {
 const S = {
   tab: Q.has('settings') ? 'settings' : Q.has('feed') ? 'feed' : 'now',
   settings: { provider: 'anthropic', key: '', model: 'claude-haiku-5-5', base: 'https://api.openai.com/v1', lang: 'simple English', goal: 30, background_ai: false, watch_api: false, auto_build: true, plain_thumbs: true, own_ai: 'chatgpt', style: '', mem_sync: false, ugly_on: true, ugly_instagram: true, ugly_facebook: true, ugly_x: true, ugly_tiktok: true, ugly_reddit: true, no_shorts: true, smart_titles: true, focus_on: false },
-  tracks: ['Inbox'], lib: [], v: {}, w: {}, learningChoices: {}, days: {}, pt: {}, plans: [], planActive: null,
+  tracks: ['Inbox'], lib: [], v: {}, w: {}, learningChoices: {}, askMusic: {}, days: {}, pt: {}, plans: [], planActive: null,
   tutor: { goal: '', level: 'beginner', mins: 30, form: false },
   now: null, prep: null, tx: null, quiz: null, simp: null, needPaste: false, openTerm: null, liveKey: '', autoTried: {}, mem: {}, seen: new Set(), bytes: null, confirmForget: false,
-  draft: { explain: '', term: '', paste: '', links: '', track: '', own: '' }
+  draft: { ask: '', explain: '', term: '', paste: '', links: '', track: '', own: '' }
 };
 
 // ---------- derived numbers ----------
@@ -154,14 +154,15 @@ async function loadAll() {
   S.tracks = base.tracks && base.tracks.length ? base.tracks : ['Inbox'];
   S.lib = base.lib || [];
   const keys = [];
-  for (const id of S.lib) keys.push('v:' + id, 'w:' + id, 'learning:' + id);
+  for (const id of S.lib) keys.push('v:' + id, 'w:' + id, 'learning:' + id, 'ask-music:' + id);
   for (const d of lastDays(DAYS)) keys.push('d:' + d.k);
   const r = await get(keys);
-  S.v = {}; S.w = {}; S.learningChoices = {}; S.days = {};
+  S.v = {}; S.w = {}; S.learningChoices = {}; S.askMusic = {}; S.days = {};
   for (const k in r) {
     if (k.startsWith('v:')) S.v[k.slice(2)] = r[k];
     else if (k.startsWith('w:')) S.w[k.slice(2)] = r[k];
     else if (k.startsWith('learning:')) S.learningChoices[k.slice(9)] = r[k];
+    else if (k.startsWith('ask-music:')) S.askMusic[k.slice(10)] = r[k];
     else S.days[k.slice(2)] = r[k];
   }
   S.lib = S.lib.filter(id => S.v[id]);
@@ -177,7 +178,7 @@ async function setNow(now, force) {
   if (id !== prev || force) {
     if (id !== prev) S.askFailure = null;
     if (S.nowTab === 'recap') S.nowTab = 'live';
-    S.prep = null; S.tx = null; S.quiz = null; S.simp = null; S.needPaste = false; S.draft.explain = ''; S.draft.term = ''; S.draft.paste = '';
+    S.prep = null; S.tx = null; S.quiz = null; S.simp = null; S.needPaste = false; S.draft.ask = ''; S.draft.explain = ''; S.draft.term = ''; S.draft.paste = '';
     if (id) { const r = await get(['prep:' + id, 'tx:' + id]); if (S.now?.id !== id) return; S.prep = r['prep:' + id] || null; S.tx = r['tx:' + id] || null; }
     S.openTerm = null; S.seen = new Set();
     if (S.tab === 'now') render();
@@ -216,6 +217,7 @@ chrome.storage.onChanged.addListener(ch => {
     else if (k.startsWith('d:')) { S.days[k.slice(2)] = ch[k].newValue; if (S.tab === 'stats') render(); }
     else if (k.startsWith('v:') && ch[k].newValue) { const id = k.slice(2); if (!S.v[id]) fresh = id; S.v[id] = ch[k].newValue; }
     else if (k.startsWith('learning:')) { S.learningChoices[k.slice(9)] = ch[k].newValue; choicesChanged = true; }
+    else if (k.startsWith('ask-music:')) { S.askMusic[k.slice(10)] = ch[k].newValue; choicesChanged = true; }
   }
   if (ch.lib) S.lib = (ch.lib.newValue || []).filter(id => S.v[id]);
   if (fresh) { fillMeta(fresh); if (S.tab === 'library' || (S.tab === 'now' && S.now && S.now.id === fresh)) render(); if (S.now && S.now.id === fresh) maybeAutoBuild(); }
@@ -442,12 +444,12 @@ function reportAskError(code) {
   return chrome.tabs.create({ url: 'https://github.com/nanduoop/retain/issues/new?' + query });
 }
 
-async function askWatchVideo(n, prompt, { review = false } = {}) {
+async function askWatchVideo(n, prompt) {
   const tab = await currentPanelTab();
   if (!n?.id || !tab?.id || rtContext.site(tab.url).id !== n.id || S.now?.id !== n.id) {
     throw new Error('Open this video on YouTube first.');
   }
-  const reply = await chrome.tabs.sendMessage(tab.id, { type: 'retain-watch-ask', id: n.id, prompt, review }, { frameId: 0 })
+  const reply = await chrome.tabs.sendMessage(tab.id, { type: 'retain-watch-ask', id: n.id, prompt }, { frameId: 0 })
     .catch(() => ({ code: 'connection', error: 'Reload YouTube to reconnect Retain to its Ask panel.' }));
   if (S.now?.id !== n.id) throw new Error('The video changed. Ask again on the current video.');
   if (!reply?.answer) {
@@ -542,9 +544,7 @@ async function gradeExplain() {
   if (mine.length < 40) throw new Error('Write a few sentences on what you understood first.');
   let answer;
   if (useYouTubeAsk(n)) {
-    const msg = $('#msg');
-    msg.textContent = 'Review your explanation and click Send in YouTube Ask.';
-    answer = await askWatchVideo(n, `Check this learner explanation against the video: ${JSON.stringify(mine)}. Return only JSON with score (0–100), got (array of correct ideas), missed (array of gaps), and feedback (short string in ${askLanguage()}).`, { review: true });
+    answer = await askWatchVideo(n, `Check this learner explanation against the video: ${JSON.stringify(mine)}. Return only JSON with score (0–100), got (array of correct ideas), missed (array of gaps), and feedback (short string in ${askLanguage()}).`);
   } else {
     const tx = await ensureTx(), lang = S.settings.lang || 'simple English';
     const sys = 'You grade a learner\'s explanation of a video against its transcript. Be strict and fair: reward correct ideas in their own words, do not reward vague or copied wording. Reply with one valid JSON object and nothing else.';
@@ -641,10 +641,25 @@ const acts = {
     S.keepMsg = true;
     $('#msg').textContent = 'Question copied. Paste it into YouTube Ask when available.';
   }),
+  askQuestion: () => run('Asking YouTube…', async () => {
+    const question = S.draft.ask.trim();
+    if (!question) throw new Error('Enter a question about the video.');
+    const text = await askWatchVideo(S.now, `Answer this question about the current video in ${askLanguage()}: ${question}`);
+    S.simp = { head: 'YouTube Ask', text };
+  }),
   askThisVideo: () => run('Asking YouTube…', async () => {
     const n = S.now;
-    const text = await askWatchVideo(n, `What are the main things to understand from this video? Give a brief summary and three useful takeaways in ${askLanguage()}.`);
-    S.simp = { head: 'YouTube Ask', text };
+    const answer = await askWatchVideo(n, `Summarize this video in ${askLanguage()} and give up to three useful takeaways. Identify its main content. Use "music" only if the video is primarily a song, instrumental, live performance, mix, or cover. Tutorials, interviews, reactions, and videos that just use background music are "other". If you cannot tell, use "uncertain". Return JSON only: {"kind":"music|other|uncertain","summary":"short paragraph","takeaways":["short takeaway"]}.`);
+    let text = answer;
+    let result;
+    try { result = parseJSON(answer); } catch { /* A plain-text reply is still useful as a summary. */ }
+    if (typeof result?.summary === 'string' && result.summary.trim()) {
+      const takeaways = (Array.isArray(result.takeaways) ? result.takeaways : [])
+        .filter(item => typeof item === 'string' && item.trim()).slice(0, 3);
+      text = [result.summary.trim(), ...takeaways.map(item => '• ' + item.trim())].join('\n');
+      if (result.kind === 'music') await set({ ['ask-music:' + n.id]: true });
+    }
+    if (S.now?.id === n.id) S.simp = { head: 'YouTube Ask', text };
   }),
   explain: () => (S.draft.term.trim() ? acts.simplify() : acts.simplifyLast()),
   customAI: () => { S.menu = !S.menu; render(); if (S.menu && M && !calm()) M.animate('#ownMenu', { opacity: [0, 1], transform: ['translateY(-6px)', 'translateY(0px)'] }, { duration: .22 }); },
@@ -776,6 +791,11 @@ function readSettingsForm(target = {}) {
   return target;
 }
 document.addEventListener('click', e => { const a = e.target.closest('[data-act]'); if (a && acts[a.dataset.act]) acts[a.dataset.act](a.dataset, a); });
+document.addEventListener('submit', e => {
+  if (!e.target.matches('[data-watch-question]')) return;
+  e.preventDefault();
+  acts.askQuestion();
+});
 document.addEventListener('input', e => {
   const b = e.target.dataset && e.target.dataset.bind; if (b) S.draft[b] = e.target.value;
   const t = e.target.dataset && e.target.dataset.tbind; if (t) S.tutor[t] = e.target.value;
@@ -855,8 +875,16 @@ function viewNow() {
   if (n.id.startsWith('shorts:')) return `<div class="card"><div class="title">Shorts</div><p class="small">Shorts are counted as drift, not learning.</p></div>`;
   const id = n.id, v = n.verdict === 'no' ? null : S.v[id], h = headNumbers();
   let out = `<div class="card"><div class="title">${esc(S.pt[id] || n.title)}</div><div class="sub">${esc(n.channel)}${n.channel ? ' · ' : ''}<span id="hLine">${h.line}</span></div>`;
-  const askVideo = !S.quiz && n.id === F.context?.id ? '<button class="btn" data-act="askThisVideo" style="margin-top:10px">Summarize with YouTube Ask</button>' : '';
-  out += askVideo;
+  if (!S.quiz && n.id === F.context?.id) {
+    out += `<details style="margin-top:10px"${S.draft.ask || S.simp?.head === 'YouTube Ask' ? ' open' : ''}>
+      <summary>Ask about this video</summary>
+      <form class="row" data-watch-question style="margin-top:8px">
+        <input type="text" class="grow" aria-label="Question for YouTube Ask" placeholder="Ask a question" data-bind="ask" maxlength="1600" value="${esc(S.draft.ask)}">
+        <button class="btn pri" type="submit">Ask</button>
+      </form>
+      <button class="btn" data-act="askThisVideo" style="margin-top:8px">Summarize with YouTube Ask</button>
+    </details>`;
+  }
   const askFailure = S.askFailure?.id === id && S.askFailure;
   if (askFailure) {
     out += `<div class="answer" role="status"><p class="small">${esc(askFailure.message)}</p>
@@ -908,7 +936,7 @@ function viewNow() {
     const done = v.cpDone || {}, ex = v.explain;
     if (S.prep) out += `<div class="card"><h3>Checkpoints</h3><div class="row between"><span class="cps small">${S.prep.checkpoints.map((c, i) => `<b class="${done[i] ? 'done' : ''}" data-tip="${clock(c.t)}${done[i] ? ' · ' + done[i].c + '/' + done[i].n + ' correct' : ' · not taken'}"></b>`).join('')}</span><button class="btn" data-act="test">Test me now</button></div><p class="small muted" style="margin:10px 0 0">The video pauses at each checkpoint for two questions while the panel is open.</p></div>`;
     else out += needBuild();
-    out += `<div class="card"><h3>Explain it back</h3><textarea data-bind="explain" placeholder="In your own words: what did this video teach?">${esc(S.draft.explain)}</textarea><div class="row" style="margin-top:10px"><button class="btn pri" data-act="grade">Grade my explanation</button></div>` +
+    out += `<div class="card"><h3>Explain it back</h3><textarea data-bind="explain" placeholder="In your own words: what did this video teach?">${esc(S.draft.explain)}</textarea><div class="row" style="margin-top:10px"><button class="btn pri" data-act="grade">${useYouTubeAsk(n) ? 'Grade with YouTube Ask' : 'Grade my explanation'}</button></div>` +
       (ex ? `<div class="answer"><div class="row between"><span class="score">${ex.score}<span class="small"> / 100</span></span><span class="small">${new Date(ex.ts).toLocaleDateString()}</span></div>${ex.got.length ? `<div style="margin-top:8px"><b>You got</b><ul class="plain">${ex.got.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}${ex.missed.length ? `<div style="margin-top:8px"><b>You missed</b><ul class="plain">${ex.missed.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}<div style="margin-top:8px">${esc(ex.feedback)}</div></div>` : '') + `</div>`;
     out += `<div class="card"><h3>This video</h3><div class="row small"><span>Track</span><select class="grow" data-move="${id}">${[...new Set([...S.tracks, v.track])].map(t => `<option${t === v.track ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>` +
       `<div class="row" style="margin-top:10px"><button class="btn" data-act="notIt">Not learning: remove it</button>${S.prep ? '<button class="btn" data-act="build">Rebuild structure</button>' : ''}</div><p class="small muted" style="margin:8px 0 0">Rebuilding replaces the outline and checkpoints and clears checkpoint results.</p></div>`;
@@ -918,7 +946,7 @@ function viewNow() {
 
 function viewLibrary() {
   let out = '';
-  const lib = S.lib.filter(id => S.learningChoices[id] === true || (S.learningChoices[id] !== false && !rtContext.entertainment(S.v[id]) && rtContext.video(S.v[id]) !== 'music'));
+  const lib = S.lib.filter(id => S.learningChoices[id] === true || (S.learningChoices[id] !== false && S.askMusic[id] !== true && !rtContext.entertainment(S.v[id]) && rtContext.video(S.v[id]) !== 'music'));
   const known = new Set(S.tracks);
   const tracks = [...S.tracks, ...new Set(lib.map(id => S.v[id].track).filter(t => !known.has(t)))];
   for (const t of tracks) {

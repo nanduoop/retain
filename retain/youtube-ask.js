@@ -11,6 +11,13 @@
     (el.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' ').trim() ||
     el.innerText);
   let pending = false;
+  const quietClass = 'retain-ask-background';
+  const style = document.createElement('style');
+  style.textContent = `.${quietClass} {
+    position: fixed !important; inset: 0 auto auto 0 !important; width: min(360px, 100vw) !important;
+    opacity: 0 !important; clip-path: inset(50%) !important; pointer-events: none !important;
+  }`;
+  document.documentElement.append(style);
 
   function panel() {
     const known = [...document.querySelectorAll(knownPanel)]
@@ -78,11 +85,11 @@
     throw fault(code, error);
   }
 
-  async function openComposer(id) {
+  async function openComposer(id, beforeOpen) {
     if (!panel()) {
       const button = await until(id, 1800, () => panel() || trigger(), 'unavailable',
         'Retain could not find an Ask button for this video.');
-      if (!panel()) button.click();
+      if (!panel()) { beforeOpen(); button.click(); }
     }
     return until(id, 4800, composer, 'composer', 'YouTube Ask opened, but Retain could not find the question box.');
   }
@@ -96,37 +103,53 @@
     return { status: available === panel() && !composer() ? 'composer' : 'available' };
   }
 
-  async function ask({ id, prompt, review }) {
+  async function ask({ id, prompt }) {
     if (!id || watchId() !== id) throw fault('navigation', 'Open this video on YouTube first.');
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 3500) throw fault('prompt', 'Enter a shorter question for YouTube Ask.');
     if (pending) throw fault('busy', 'YouTube Ask is already working on a Retain question.');
     pending = true;
+    let quietPanel, observer;
+    const quiet = () => {
+      const root = panel();
+      if (!root || quietPanel === root) return;
+      quietPanel?.classList.remove(quietClass);
+      quietPanel = root;
+      root.classList.add(quietClass);
+    };
     try {
-      const field = await openComposer(id);
+      const field = await openComposer(id, () => {
+        observer = new MutationObserver(quiet);
+        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'visibility'] });
+      });
+      if (observer) quiet();
       if ((field.value ?? field.innerText).trim()) throw fault('draft', 'YouTube Ask already has a draft. Send or clear it first.');
       const question = normalize(prompt);
       const prior = matchingTurns(items(), question).length;
-      field.focus();
+
       if (field.isContentEditable) field.textContent = prompt;
       else {
         const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
         Object.getOwnPropertyDescriptor(prototype, 'value').set.call(field, prompt);
       }
       field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: prompt }));
-      if (!review) {
-        const send = await until(id, 2800, () => {
-          const scope = field.form || field.closest('form, [data-ask-composer]') || panel();
-          return [...(scope?.querySelectorAll('button[aria-label="Send"], button[type="submit"], [role="button"][aria-label="Send"]') || [])].find(usable);
-        }, 'send', 'Retain filled the question but could not use Send. Send it in YouTube Ask.');
-        send.click();
-      }
+      const send = await until(id, 2800, () => {
+        const scope = field.form || field.closest('form, [data-ask-composer]') || panel();
+        return [...(scope?.querySelectorAll('button[aria-label="Send"], button[type="submit"], [role="button"][aria-label="Send"]') || [])].find(usable);
+      }, 'send', 'Retain filled the question but could not use Send. Send it in YouTube Ask.');
+      send.click();
 
-      const answer = await until(id, review ? 100000 : 55000, () => {
+      const answer = await until(id, 55000, () => {
         if (!panel()) throw fault('closed', 'YouTube Ask was closed.');
         return answerFor(question, prior);
       }, 'answer', 'Retain could not read a completed answer. Check the YouTube Ask panel.');
+      if (quietPanel) {
+        const close = quietPanel.querySelector('button[aria-label="Close"], [role="button"][aria-label="Close"], [data-ask-close]');
+        if (usable(close)) close.click();
+      }
       return { answer };
     } finally {
+      observer?.disconnect();
+      quietPanel?.classList.remove(quietClass);
       pending = false;
     }
   }
