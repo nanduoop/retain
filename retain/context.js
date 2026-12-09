@@ -43,9 +43,12 @@
     const cat = category.replace(/&amp;/g, '&').trim();
     const teaching = lessonTitle.test(title);
     const titleTrack = /^[^-–—|]+\s[-–—]\s.+\((?:official video|live performance|official visuali[sz]er)\)\s*$/i.test(title);
+    const studioConcept = /\b(?:studio|concert|live)\s+(?:live\s+)?concept\b/i.test(title);
+    const fanTrack = studioConcept && /\S\s[-–—]\s\S/.test(title) &&
+      (/^fan[- ]made\b/i.test(title) || /\b(?:audio based on|remix|cover of|fan[- ]made (?:mix|arrangement))\b/i.test(desc));
     const catalogTrack = /^\s*provided to youtube by\b/i.test(desc) || /(?:vevo| - topic)$/i.test(channel.trim());
     if (!teaching && !entertainmentTitle.test(title) &&
-        (musicTitle.test(title) || titleTrack || catalogTrack || artist || /^music$/i.test(cat))) return 'music';
+        (musicTitle.test(title) || titleTrack || fanTrack || catalogTrack || artist || /^music$/i.test(cat))) return 'music';
     if (entertainment({ title, channel })) return 'entertainment';
     if (!teaching && (/^news & politics$/i.test(cat) || /\b(breaking news|news bulletin|news update)\b/i.test(title))) return 'news';
     if (!teaching && (/^gaming$/i.test(cat) || /\b(gameplay|let's play)\b/i.test(title))) return 'gaming';

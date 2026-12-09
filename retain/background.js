@@ -13,7 +13,7 @@ async function withAlive(fn) { const t = keepAlive(); try { return await fn(); }
 async function settings() { return (await get('settings')).settings || {}; }
 
 // ---------- two small caches, kept in storage ----------
-// cls: id -> [1 learning | 0 not, topic, reason, time, source "ai" | "rules" | "user", confidence 0-100]
+// cls: id -> [learning flag, topic, reason, time, source, confidence, video kind, kind schema version]
 // pt:  id -> plain title
 const mem = { cls: null, pt: null }, timers = {};
 async function load(name) { if (!mem[name]) mem[name] = (await get(name))[name] || {}; return mem[name]; }
@@ -59,7 +59,9 @@ async function classify(m, force) {
   let v = rules(m);
   const preference = (await get('learning:' + m.id))['learning:' + m.id];
   if (typeof preference === 'boolean') return choiceVerdict(preference, v.kind);
-  if (old && !force && (old[4] === 'user' || (v.kind !== 'music' && !rtContext.entertainment(m) && (old[4] !== 'rules' || !st.key)))) {
+  // Recheck earlier AI rejections that never distinguished music from other videos.
+  const needsKind = st.key && old?.[4] === 'ai' && !old[0] && old[7] !== 1;
+  if (old && !force && !needsKind && (old[4] === 'user' || (v.kind !== 'music' && !rtContext.entertainment(m) && (old[4] !== 'rules' || !st.key)))) {
     return { learning: !!old[0], topic: old[1] || (old[0] ? rtContext.infer(m.title || '') : ''), reason: old[2], src: old[4], conf: old[5], kind: old[0] ? 'learning' : old[6] || v.kind };
   }
   if (!m.plan) { const pa = await get(['plans', 'plan_active']), pl = (pa.plans || []).find(p => p.id === pa.plan_active); if (pl) m.plan = pl.topic; }
@@ -76,14 +78,16 @@ Length: ${m.dur ? Math.round(m.dur / 60) + ' minutes' : 'unknown'}
 Description: ${(m.desc || '').slice(0, 600) || 'not available'}
 
 It counts as LEARNING when it teaches or explains something the viewer could understand better or do afterwards: tutorials, courses, lectures, technical or scientific explainers, documentaries that explain how or why, long interviews where an expert explains their field.
-It does NOT count when it is a movie, TV show, serial, sitcom or cartoon (including children's cartoons such as Chhota Bheem, Peppa Pig or Tom and Jerry, and Indian TV shows such as Taarak Mehta Ka Ooltah Chashmah), a trailer or teaser, music, kids' songs or rhymes, a clip, a highlight reel, gameplay for fun, a reaction, a vlog, comedy, celebrity or gossip news, sports, or a product ad. Entertainment that claims to teach morals, colours or letters is still entertainment. When in doubt, answer false. A video ABOUT a movie is only learning if it teaches film-making or analysis in depth.
+It does NOT count when it is a movie, TV show, serial, sitcom or cartoon (including children's cartoons such as Chhota Bheem, Peppa Pig or Tom and Jerry, and Indian TV shows such as Taarak Mehta Ka Ooltah Chashmah), a trailer or teaser, music, kids' songs or rhymes, a clip, a highlight reel, gameplay for fun, a reaction, a vlog, comedy, celebrity or gossip news, sports, or a product ad. Entertainment that claims to teach morals, colours or letters is still entertainment. When in doubt, answer false. Set kind to "music" when the main content is a song, a concert performance, a cover, a remix, or a fan-made studio rendition of a track. Use the artist and track title, the description, and the category together. Reactions, music analysis, production tutorials, and discussions about a song use "other". A video ABOUT a movie is only learning if it teaches film-making or analysis in depth.
 
-Return JSON: {"learning": true or false, "confidence": 0-100, "topic": "two to four words, or empty if not learning", "reason": "one short sentence for the learner saying why"}`;
+Return JSON: {"learning": true or false, "kind": "music or other", "confidence": 0-100, "topic": "two to four words, or empty if not learning", "reason": "one short sentence for the learner saying why"}`;
       const j = rtParse(await withAlive(() => rtAI(st, sys, user, 400)));
-      v = { learning: j.learning === true, reason: String(j.reason || '').slice(0, 200), topic: String(j.topic || '').slice(0, 40), kind: j.learning === true ? 'learning' : (v.kind === 'learning' ? 'unknown' : v.kind), src: 'ai', conf: Math.max(0, Math.min(100, Math.round(Number(j.confidence) || 70))), sure: true };
+      const music = String(j.kind || '').trim().toLowerCase() === 'music';
+      const learning = !music && j.learning === true;
+      v = { learning, reason: String(j.reason || '').slice(0, 200), topic: String(j.topic || '').slice(0, 40), kind: music ? 'music' : learning ? 'learning' : v.kind === 'learning' ? 'unknown' : v.kind, src: 'ai', conf: Math.max(0, Math.min(100, Math.round(Number(j.confidence) || 70))), sure: true };
     } catch (e) { v.reason += ' (Using metadata because the AI could not be reached.)'; return { ...v, temp: true }; }
   }
-  cls[m.id] = [v.learning ? 1 : 0, v.topic, v.reason, Date.now(), v.src, v.conf, v.kind];
+  cls[m.id] = [v.learning ? 1 : 0, v.topic, v.reason, Date.now(), v.src, v.conf, v.kind, 1];
   save('cls');
   return v;
 }
