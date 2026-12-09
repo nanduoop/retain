@@ -1,16 +1,21 @@
 // Draw only frequency levels. The panel never receives or stores audio.
 const spectrumMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let spectrumPort, spectrumId, spectrumConnecting, lastSpectrumFrame;
+let spectrumPort, spectrumId, spectrumConnecting, lastSpectrumFrame, listeningWordmark;
 
 function musicSpectrumView() {
   return `<section class="music-spectrum" aria-label="Audio visualizer" data-state="waiting">
-    <div class="music-bands" aria-hidden="true">${'<i></i>'.repeat(20)}</div>
+    <canvas class="music-wordmark" role="img" aria-label="Retain"></canvas>
     <p class="small music-spectrum-status">Listening mode</p>
   </section>`;
 }
 
 function drawMusicSpectrum({ state, levels } = {}) {
   const surface = document.querySelector('.music-spectrum');
+  const canvas = surface?.querySelector('canvas');
+  if (listeningWordmark?.canvas !== canvas) {
+    listeningWordmark?.dispose();
+    listeningWordmark = canvas ? new ListeningWordmark(canvas) : null;
+  }
   if (!surface) return;
   const labels = {
     live: 'Listening mode',
@@ -24,19 +29,18 @@ function drawMusicSpectrum({ state, levels } = {}) {
     surface.dataset.state = next;
     surface.querySelector('.music-spectrum-status').textContent = spectrumMotion.matches ? 'Listening mode' : labels[next];
   }
-  surface.querySelectorAll('.music-bands i').forEach((bar, index) => {
-    const energy = next === 'live' ? (levels?.[index] || 0) / 100 : 0;
-    bar.style.setProperty('--energy', String(.075 + energy * .925));
-  });
+  if (next === 'live') listeningWordmark?.react(levels);
+  else listeningWordmark?.settle(spectrumMotion.matches || document.visibilityState === 'hidden');
 }
 
 async function syncMusicSpectrum() {
+  const canvas = document.querySelector('.music-wordmark');
   const id = !spectrumMotion.matches && document.visibilityState !== 'hidden' &&
-    document.querySelector('.music-spectrum') && S.now?.kind === 'music' ? S.now.id : null;
-  if (id === spectrumId && (spectrumPort || spectrumConnecting)) {
-    if (lastSpectrumFrame) drawMusicSpectrum(lastSpectrumFrame);
-    return;
+    canvas && S.now?.kind === 'music' ? S.now.id : null;
+  if ((listeningWordmark?.canvas || null) !== canvas) {
+    drawMusicSpectrum(id === spectrumId ? lastSpectrumFrame || undefined : undefined);
   }
+  if (id === spectrumId && (spectrumPort || spectrumConnecting)) return;
   if (spectrumPort) spectrumPort.disconnect();
   spectrumPort = null;
   spectrumId = id;
@@ -67,4 +71,5 @@ async function syncMusicSpectrum() {
 }
 
 document.addEventListener('visibilitychange', syncMusicSpectrum);
+window.addEventListener('pagehide', () => listeningWordmark?.dispose());
 spectrumMotion.addEventListener('change', syncMusicSpectrum);
