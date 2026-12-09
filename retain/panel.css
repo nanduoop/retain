@@ -721,26 +721,13 @@ nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px
 
 .music-spectrum {
   margin: 16px 0 14px;
-  padding: 15px 14px 10px;
+  padding: 0 12px 10px;
   border: 1px solid var(--line);
-  border-radius: 13px;
-  background: linear-gradient(115deg, color-mix(in srgb, #4265d4 10%, var(--surface)), var(--surface) 72%);
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 48% 42%, color-mix(in srgb, #6457b2 12%, var(--surface)), var(--surface) 75%);
 }
-.music-bands { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); align-items: end; gap: clamp(2px, 1.1vw, 6px); height: clamp(38px, 15vw, 68px); }
-.music-bands i {
-  display: block;
-  height: 100%;
-  border-radius: 4px;
-  transform: scaleY(var(--energy, .075));
-  transform-origin: bottom;
-  background: linear-gradient(0deg, #5878e1, #8297ff 55%, #ffc274);
-  opacity: .68;
-}
-.music-spectrum[data-state="live"] .music-bands i { opacity: 1; }
-.music-spectrum-status { margin: 7px 0 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .music-bands i { transition: transform 100ms ease-out, opacity 160ms ease; }
-}
+.music-wordmark { display: block; width: 100%; height: clamp(108px, 36vw, 164px); }
+.music-spectrum-status { margin: 0; text-align: center; }
 
 .ai-key-status { margin: 8px 0 10px; }
 #aiKeyField[hidden] { display: none; }
