@@ -3,10 +3,7 @@ class ListeningWordmark {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.energy = 0;
-    this.accent = 0;
-    this.warmth = 0;
-    this.bands = [0, 0, 0];
+    this.spectrum = Array(20).fill(0);
     this.particles = [];
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.events = new AbortController();
@@ -19,7 +16,7 @@ class ListeningWordmark {
     }, options);
     for (const name of ['pointerleave', 'pointercancel']) {
       canvas.addEventListener(name, () => {
-        this.pointer = null;
+      this.pointer = null;
         this.schedule();
       }, options);
     }
@@ -55,11 +52,13 @@ class ListeningWordmark {
     const metrics = this.ctx.measureText('Retain');
     this.x = (width + metrics.actualBoundingBoxLeft - metrics.actualBoundingBoxRight) / 2;
     this.y = (height + metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
-    this.buildChambers(dpr);
+    const inkLeft = this.x - metrics.actualBoundingBoxLeft;
+    const wordWidth = metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight;
+    this.buildChambers(dpr, inkLeft, wordWidth);
     this.paint();
   }
 
-  buildChambers(dpr) {
+  buildChambers(dpr, inkLeft, wordWidth) {
     const mask = this.mask = document.createElement('canvas');
     mask.width = this.canvas.width;
     mask.height = this.canvas.height;
@@ -86,12 +85,20 @@ class ListeningWordmark {
     for (let x = 2; x < this.columns - 2; x += 2) {
       const floor = this.findFloor(x);
       if (floor < 0) continue;
-      const y = floor + .35;
-      this.particles.push({
-        x, y, homeX: x, homeY: y, vx: 0, vy: 0,
-        radius: .77 + Math.random() * .48,
-        mobility: .56 + Math.random() * .85
-      });
+      // Pack eight small particles into a shallow pile near each floor position.
+      for (let index = 0; index < 8; index++) {
+        const offset = (index % 3 - 1) * .56;
+        const candidateY = floor + .35 - index * .59;
+        const particleX = this.contains(x + offset, candidateY) ? x + offset : x;
+        const particleY = this.contains(particleX, candidateY) ? candidateY : floor + .35;
+        this.particles.push({
+          x: particleX, y: particleY, homeX: particleX, homeY: particleY, vx: 0, vy: 0,
+          band: Math.min(this.spectrum.length - 1, Math.max(0,
+            Math.floor((particleX - inkLeft) / wordWidth * this.spectrum.length))),
+          radius: .52 + Math.random() * .4,
+          mobility: .56 + Math.random() * .85
+        });
+      }
     }
   }
 
@@ -110,42 +117,31 @@ class ListeningWordmark {
     return -1;
   }
 
-  color(strength) {
-    const warmth = Math.max(0, Math.min(1, strength));
-    // Follow the warmer side of the hue wheel through violet and rose.
-    return `oklch(${.72 + warmth * .18} .15 ${257 + warmth * 199})`;
-  }
-
   react(levels) {
     if (!Array.isArray(levels) || !this.width || this.motion.matches) return;
-    const bands = [[0, 5], [5, 12], [12, 20]].map(([start, end]) => {
-      const values = levels.slice(start, end);
-      return Math.sqrt(values.reduce((sum, level) => sum + (level / 100) ** 2, 0) / (end - start));
+    const values = this.spectrum.map((_, index) => (levels[index] || 0) / 100);
+    const attacks = values.map((level, index) => {
+      const rise = level - this.spectrum[index];
+      this.spectrum[index] += rise * .44;
+      return Math.max(0, rise);
     });
-    const rises = bands.map((level, index) => Math.max(0, level - this.bands[index]));
-    this.bands = bands.map((level, index) => this.bands[index] + (level - this.bands[index]) * .34);
-    this.energy = bands[0] * .53 + bands[1] * .29 + bands[2] * .18;
-    const hit = rises[0] * .65 + rises[1] * .40 + rises[2] * .33;
-    this.accent = Math.max(this.accent, Math.min(1, hit * 4.3));
-    if (hit > .045) {
-      for (const p of this.particles) {
-        const kick = Math.min(210, hit * 480) * p.mobility * (.48 + Math.random() * .52);
-        p.vx += kick * (Math.random() - .5) * .38;
-        p.vy = Math.max(-240, Math.min(p.vy, 0) - kick);
-      }
+    // Match the original bars: bass on the left, treble on the right.
+    for (const p of this.particles) {
+      const localHit = Math.max(attacks[p.band], (attacks[p.band - 1] || 0) * .32, (attacks[p.band + 1] || 0) * .32);
+      if (localHit < .05) continue;
+      const kick = Math.min(210, localHit * 345) * p.mobility * (.48 + Math.random() * .52);
+      p.vx += kick * (Math.random() - .5) * .28;
+      p.vy = Math.max(-240, Math.min(p.vy, 0) - kick);
     }
     this.schedule();
   }
 
   settle(immediate = false) {
-    this.energy = 0;
-    this.accent = 0;
-    this.bands = [0, 0, 0];
+    this.spectrum.fill(0);
     if (immediate) {
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.last = 0;
-      this.warmth = 0;
       this.pointer = null;
       for (const p of this.particles) {
         p.x = p.homeX;
@@ -153,7 +149,7 @@ class ListeningWordmark {
         p.vx = p.vy = 0;
       }
       this.paint();
-    } else if (this.warmth || this.particles.some(p => p.vx || p.vy)) {
+    } else if (this.particles.some(p => p.vx || p.vy)) {
       this.schedule();
     }
   }
@@ -167,18 +163,12 @@ class ListeningWordmark {
     if (!this.canvas.isConnected) return;
     const dt = this.last ? Math.min(.032, (now - this.last) / 1000) : .016;
     this.last = now;
-    const target = Math.min(1, this.energy * .52 + this.accent);
-    const colorRate = target > this.warmth ? 24 : 6;
-    this.warmth += (target - this.warmth) * (1 - Math.exp(-dt * colorRate));
-    this.accent *= Math.exp(-dt * 5.8);
-    if (Math.abs(target - this.warmth) < .004) this.warmth = target;
-    if (this.accent < .004) this.accent = 0;
     // Short steps keep a fast kick from skipping over a thin wall.
     const steps = Math.ceil(dt / .004);
     let moving = false;
     for (let step = 0; step < steps; step++) moving = this.stepParticles(dt / steps);
     this.paint();
-    if (moving || this.accent || Math.abs(Math.min(1, this.energy * .52 + this.accent) - this.warmth) > .004) this.schedule();
+    if (moving) this.schedule();
     else this.last = 0;
   }
 
@@ -224,15 +214,13 @@ class ListeningWordmark {
     if (!this.ctx || !this.width) return;
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
-    ctx.fillStyle = this.color(this.warmth);
-    ctx.globalAlpha = .82 + this.warmth * .16;
+    ctx.fillStyle = '#fff';
     ctx.beginPath();
     for (const p of this.particles) {
       ctx.moveTo(p.x + p.radius, p.y);
       ctx.arc(p.x, p.y, p.radius, 0, 2 * Math.PI);
     }
     ctx.fill();
-    ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'destination-in';
     ctx.drawImage(this.mask, 0, 0, this.width, this.height);
     ctx.globalCompositeOperation = 'source-over';
