@@ -741,3 +741,6 @@ nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px
 @media (prefers-reduced-motion: no-preference) {
   .music-bands i { transition: transform 100ms ease-out, opacity 160ms ease; }
 }
+
+.ai-key-status { margin: 8px 0 10px; }
+#aiKeyField[hidden] { display: none; }
