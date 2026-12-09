@@ -1,45 +1,46 @@
-// Frequency bands drive the outline spring and particles. No media samples reach the panel.
+// Frequency bands light up the stationary dots. No media samples reach the panel.
 class ListeningWordmark {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.particles = [];
-    this.points = [];
     this.energy = 0;
-    this.spring = 0;
-    this.velocity = 0;
+    this.accent = 0;
+    this.warmth = 0;
     this.bands = [0, 0, 0];
-    this.lastBurst = -Infinity;
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
     this.resize();
+    document.fonts.load('100px "Fight This"', 'Retain').then(faces => {
+      if (!faces.length || this.disposed) return;
+      this.family = '"Fight This"';
+      this.resize(true);
+    }).catch(() => {});
   }
 
-  resize() {
+  resize(force = false) {
     if (!this.ctx || !this.canvas.isConnected) return;
     const { width, height } = this.canvas.getBoundingClientRect();
-    if (!width || !height || (width === this.width && height === this.height)) return;
+    if (!width || !height || (!force && width === this.width && height === this.height)) return;
     this.width = width;
     this.height = height;
     const dpr = Math.min(devicePixelRatio || 1, 2);
     this.canvas.width = Math.round(width * dpr);
     this.canvas.height = Math.round(height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const family = getComputedStyle(this.canvas).getPropertyValue('--serif').trim() || 'Georgia, serif';
-    const large = Math.min(102, height * .63);
-    this.ctx.font = `600 ${large}px ${family}`;
-    const size = Math.min(large, large * width * .73 / this.ctx.measureText('Retain').width);
-    this.font = `600 ${size}px ${family}`;
+    const family = this.family || 'Georgia, serif';
+    this.ctx.textAlign = 'center';
+    this.ctx.font = `100px ${family}`;
+    const sample = this.ctx.measureText('Retain');
+    const inkWidth = sample.actualBoundingBoxLeft + sample.actualBoundingBoxRight;
+    const inkHeight = sample.actualBoundingBoxAscent + sample.actualBoundingBoxDescent;
+    const size = 100 * Math.min(width * .78 / inkWidth, height * .53 / inkHeight);
+    this.font = `${size}px ${family}`;
     this.ctx.font = this.font;
     const metrics = this.ctx.measureText('Retain');
-    this.x = width / 2;
+    this.x = (width + metrics.actualBoundingBoxLeft - metrics.actualBoundingBoxRight) / 2;
     this.y = (height + metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
-    this.gradient = this.ctx.createLinearGradient(-metrics.width / 2, 0, metrics.width / 2, 0);
-    this.gradient.addColorStop(0, '#6e9dff');
-    this.gradient.addColorStop(.52, '#a795ef');
-    this.gradient.addColorStop(1, '#f3b77b');
-    this.particles.length = 0;
-    this.points = this.contour();
+    this.halfWord = (metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight) / 2;
+    this.texture = this.stipple(dpr, this.contour());
     this.paint();
   }
 
@@ -55,7 +56,7 @@ class ListeningWordmark {
     const alpha = (x, y) => data[(y * mask.width + x) * 4 + 3];
     const points = [];
     for (let y = 2; y < mask.height - 2; y++) {
-      for (let x = 2; x < mask.width - 2; x += 2) {
+      for (let x = 2; x < mask.width - 2; x++) {
         if (alpha(x, y) < 120) continue;
         const dx = alpha(x - 2, y) - alpha(x + 2, y);
         const dy = alpha(x, y - 2) - alpha(x, y + 2);
@@ -64,6 +65,43 @@ class ListeningWordmark {
       }
     }
     return points;
+  }
+
+  stipple(dpr, points) {
+    const texture = document.createElement('canvas');
+    texture.width = this.canvas.width;
+    texture.height = this.canvas.height;
+    const ctx = texture.getContext('2d');
+    ctx.scale(dpr, dpr);
+    // Stable noise keeps gaps and clusters anchored to the letters as they move.
+    let seed = 6947;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (const { x, y, dx, dy } of points) {
+      const cluster = Math.sin(x * .31 + y * .14) * Math.cos(y * .27 - x * .06);
+      if (random() < .32 + cluster * .23) continue;
+      const spread = (random() - .5) * 3.1;
+      ctx.globalAlpha = .47 + random() * .49;
+      ctx.beginPath();
+      ctx.arc(x + dx * spread, y + dy * spread, .34 + random() * .52, 0, 2 * Math.PI);
+      ctx.fill();
+      if (random() < .20) {
+        const scatter = 1.2 + random() * 1.4;
+        ctx.globalAlpha = .19 + random() * .32;
+        ctx.beginPath();
+        ctx.arc(x + dx * scatter, y + dy * scatter, .26 + random() * .28, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+    }
+    return texture;
+  }
+
+  color(strength) {
+    const warmth = Math.max(0, Math.min(1, strength));
+    // Follow the warmer side of the hue wheel through violet and rose.
+    return `oklch(${.72 + warmth * .18} .15 ${257 + warmth * 199})`;
   }
 
   react(levels) {
@@ -76,46 +114,22 @@ class ListeningWordmark {
     this.bands = bands.map((level, index) => this.bands[index] + (level - this.bands[index]) * .34);
     this.energy = bands[0] * .53 + bands[1] * .29 + bands[2] * .18;
     const hit = rises[0] * .65 + rises[1] * .40 + rises[2] * .33;
-    const now = performance.now();
-    if (hit > .048 && now - this.lastBurst > 108 && this.points.length) {
-      this.lastBurst = now;
-      this.velocity += Math.min(.8, hit * 3.2);
-      const count = Math.min(20, 3 + Math.round(hit * 39), 95 - this.particles.length);
-      for (let n = 0; n < count; n++) this.emit(hit, rises[2]);
-    }
+    this.accent = Math.max(this.accent, Math.min(1, hit * 4.3));
     this.schedule();
   }
 
-  emit(hit, treble) {
-    const { x, y, dx, dy } = this.points[Math.floor(Math.random() * this.points.length)];
-    const speed = 17 + Math.random() * 28 + hit * 98;
-    this.particles.push({
-      x: x + (x - this.x) * this.spring + dx * 1.5,
-      y: y + (y - this.height / 2) * this.spring + dy * 1.5,
-      vx: dx * speed + (Math.random() - .5) * 17,
-      vy: dy * speed - 13 - Math.random() * 10,
-      radius: .48 + Math.random() * (.65 + treble),
-      age: 0, life: .42 + Math.random() * .52,
-      color: x < this.x - 12 ? '#83a8ff' : x > this.x + 13 ? '#ffc989' : '#ccb2fa'
-    });
-  }
-
   settle(immediate = false) {
-    const wasActive = this.energy > 0;
     this.energy = 0;
+    this.accent = 0;
     this.bands = [0, 0, 0];
     if (immediate) {
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.last = 0;
-      this.spring = 0;
-      this.velocity = 0;
-      this.particles.length = 0;
+      this.warmth = 0;
       this.paint();
-    } else if (this.particles.length || this.spring || this.velocity) {
+    } else if (this.warmth) {
       this.schedule();
-    } else if (wasActive) {
-      this.paint();
     }
   }
 
@@ -128,19 +142,14 @@ class ListeningWordmark {
     if (!this.canvas.isConnected) return;
     const dt = this.last ? Math.min(.032, (now - this.last) / 1000) : .016;
     this.last = now;
-    this.velocity += (95 * (this.energy * .027 - this.spring) - 12 * this.velocity) * dt;
-    this.spring += this.velocity * dt;
-    const drag = Math.exp(-2.6 * dt);
-    for (const p of this.particles) {
-      p.age += dt;
-      p.vx *= drag;
-      p.vy = (p.vy + 65 * dt) * drag;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-    }
-    this.particles = this.particles.filter(p => p.age < p.life);
+    const target = Math.min(1, this.energy * .52 + this.accent);
+    const colorRate = target > this.warmth ? 24 : 6;
+    this.warmth += (target - this.warmth) * (1 - Math.exp(-dt * colorRate));
+    this.accent *= Math.exp(-dt * 5.8);
+    if (Math.abs(target - this.warmth) < .004) this.warmth = target;
+    if (this.accent < .004) this.accent = 0;
     this.paint();
-    if (this.particles.length || Math.abs(this.spring - this.energy * .027) > .0006 || Math.abs(this.velocity) > .004) this.schedule();
+    if (this.accent || Math.abs(Math.min(1, this.energy * .52 + this.accent) - this.warmth) > .004) this.schedule();
     else this.last = 0;
   }
 
@@ -148,30 +157,22 @@ class ListeningWordmark {
     if (!this.ctx || !this.width) return;
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
-    ctx.save();
-    ctx.translate(this.x, this.height / 2);
-    ctx.scale(1 + this.spring, 1 + this.spring);
-    ctx.font = this.font;
-    ctx.textAlign = 'center';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 1.25 + this.energy * .5;
-    ctx.strokeStyle = this.gradient;
-    ctx.shadowColor = '#a98aeeb0';
-    ctx.shadowBlur = 2 + this.energy * 9;
-    ctx.strokeText('Retain', 0, this.y - this.height / 2);
-    ctx.restore();
-    for (const p of this.particles) {
-      const life = 1 - p.age / p.life;
-      ctx.globalAlpha = Math.min(1, p.age * 42) * life ** 1.4 * .88;
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius * (.52 + life * .48), 0, 2 * Math.PI);
-      ctx.fill();
+    ctx.drawImage(this.texture, 0, 0, this.width, this.height);
+    const center = this.width / 2;
+    const gradient = ctx.createLinearGradient(center - this.halfWord, 0, center + this.halfWord, 0);
+    // Stagger the warmth across the letters so it passes from left to right on a hit.
+    for (const stop of [0, .25, .5, .75, 1]) {
+      gradient.addColorStop(stop, this.color(this.warmth * 1.36 - stop * .36));
     }
-    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.globalCompositeOperation = 'source-over';
+
   }
 
   dispose() {
+    this.disposed = true;
     this.resizeObserver.disconnect();
     cancelAnimationFrame(this.frame);
   }
