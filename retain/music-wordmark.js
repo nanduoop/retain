@@ -137,8 +137,8 @@ class ListeningWordmark {
       const resting = !p.vy && !this.contains(p.x, p.y + .25);
       const pulse = resting && level >= .28 && now - (p.lastKick ?? -Infinity) > 180 ? (level - .20) * .28 : 0;
       const hit = Math.max(localHit, pulse);
-      if (hit < .047) continue;
-      const kick = Math.min(328, 35 + hit * 675) * p.mobility * (.67 + Math.random() * .33);
+      if (hit < .078) continue;
+      const kick = Math.min(328, 35 + hit * 675) * .6 * p.mobility * (.67 + Math.random() * .33);
       p.vx += kick * (Math.random() - .5) * .23;
       p.vy = Math.max(-365, Math.min(p.vy, -kick));
       p.lastKick = now;
