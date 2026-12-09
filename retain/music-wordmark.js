@@ -1,5 +1,7 @@
 // Audio transients lift particles inside the letter shapes. The panel receives frequency levels only.
 class ListeningWordmark {
+  static heightColors = ['#fff', '#d6e5ff', '#9fc5ff', '#6c9aff', '#7185ff', '#a78cfe', '#e3a0d9', '#ffc798', '#ffe16a'];
+
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -92,7 +94,7 @@ class ListeningWordmark {
         const particleX = this.contains(x + offset, candidateY) ? x + offset : x;
         const particleY = this.contains(particleX, candidateY) ? candidateY : floor + .35;
         this.particles.push({
-          x: particleX, y: particleY, homeX: particleX, homeY: particleY, vx: 0, vy: 0,
+          x: particleX, y: particleY, homeX: particleX, homeY: particleY, floorY: particleY, vx: 0, vy: 0,
           band: Math.min(this.spectrum.length - 1, Math.max(0,
             Math.floor((particleX - inkLeft) / wordWidth * this.spectrum.length))),
           radius: .52 + Math.random() * .4,
@@ -145,7 +147,7 @@ class ListeningWordmark {
       this.pointer = null;
       for (const p of this.particles) {
         p.x = p.homeX;
-        p.y = p.homeY;
+        p.y = p.floorY = p.homeY;
         p.vx = p.vy = 0;
       }
       this.paint();
@@ -198,6 +200,7 @@ class ListeningWordmark {
       const nextY = p.y + p.vy * dt;
       if (p.vy >= 0 && p.vy < 12 && !this.contains(p.x, p.y + .2)) {
         p.vy = 0;
+        p.floorY = p.y;
         p.vx *= .7;
       } else if (this.contains(p.x, nextY)) {
         p.y = nextY;
@@ -214,13 +217,20 @@ class ListeningWordmark {
     if (!this.ctx || !this.width) return;
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
+    const colors = ListeningWordmark.heightColors;
+    const paths = colors.map(() => new Path2D());
+    const highHop = Math.min(23, this.height * .13);
     for (const p of this.particles) {
-      ctx.moveTo(p.x + p.radius, p.y);
-      ctx.arc(p.x, p.y, p.radius, 0, 2 * Math.PI);
+      const rise = Math.max(0, p.floorY - p.y - .8);
+      const colorIndex = Math.min(colors.length - 1, Math.round(rise / highHop * (colors.length - 1)));
+      const path = paths[colorIndex];
+      path.moveTo(p.x + p.radius, p.y);
+      path.arc(p.x, p.y, p.radius, 0, 2 * Math.PI);
     }
-    ctx.fill();
+    paths.forEach((path, index) => {
+      ctx.fillStyle = colors[index];
+      ctx.fill(path);
+    });
     ctx.globalCompositeOperation = 'destination-in';
     ctx.drawImage(this.mask, 0, 0, this.width, this.height);
     ctx.globalCompositeOperation = 'source-over';
