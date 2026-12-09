@@ -1,89 +1,140 @@
 // Use the visible Ask YouTube conversation, scoped to the current video.
 (() => {
-  const selector = 'ytd-engagement-panel-section-list-renderer[target-id="PAyouchat"]';
+  const knownPanel = '[target-id="PAyouchat"], [data-panel-id="PAyouchat"]';
+  const panelLabel = /^(ask about this video|ask youtube)$/i;
   const watchId = () => location.pathname === '/watch' ? new URL(location.href).searchParams.get('v') : null;
-  const visible = el => Boolean(el?.getClientRects().length && getComputedStyle(el).visibility === 'visible');
-  const panel = () => {
-    const node = document.querySelector(selector);
-    return visible(node) && !node.matches('[visibility$="HIDDEN"]') ? node : null;
-  };
-  const composer = () => panel()?.querySelector('yt-chat-input-view-model textarea');
-  const normalize = text => text.replace(/\s+/g, ' ').trim();
-  const items = () => [...(panel()?.querySelectorAll('you-chat-item-view-model') || [])];
+  const visible = el => Boolean(el?.getClientRects().length && !el.closest('[hidden], [inert]') &&
+    getComputedStyle(el).visibility === 'visible');
+  const usable = el => visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
+  const normalize = text => (text || '').replace(/\s+/g, ' ').trim();
+  const label = el => normalize(el.getAttribute('aria-label') ||
+    (el.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' ').trim() ||
+    el.innerText);
   let pending = false;
 
-  async function until(id, timeout, find, error) {
+  function panel() {
+    const known = [...document.querySelectorAll(knownPanel)]
+      .find(el => visible(el) && !el.matches('[visibility$="HIDDEN"]'));
+    if (known) return known;
+    return [...document.querySelectorAll('ytd-watch-flexy [role="dialog"], ytd-watch-flexy [role="region"], ytd-watch-flexy [role="complementary"], [role="dialog"][aria-label], [role="region"][aria-labelledby]')]
+      .find(el => visible(el) && (panelLabel.test(label(el)) ||
+        [...el.querySelectorAll('h2,h3,[role="heading"]')].some(heading => visible(heading) && panelLabel.test(label(heading)))));
+  }
+
+  function trigger() {
+    const candidates = document.querySelectorAll('ytd-watch-metadata button, ytd-watch-metadata [role="button"], ytd-watch-flexy button, ytd-watch-flexy [role="button"], button[aria-controls="PAyouchat"]');
+    return [...candidates].find(el => usable(el) && !el.closest('#comments, ytd-comments, #related, ytd-masthead') &&
+      (el.getAttribute('aria-controls') === 'PAyouchat' || /^(ask|ask youtube|ask questions|ask about this video)$/i.test(label(el))));
+  }
+
+  function composer() {
+    const root = panel();
+    const dedicated = root?.querySelector('yt-chat-input-view-model textarea, [data-ask-composer] textarea');
+    if (usable(dedicated) && !dedicated.readOnly) return dedicated;
+    const fields = [...(root?.querySelectorAll('textarea, input[type="text"], [role="textbox"][contenteditable="true"]') || [])]
+      .filter(el => usable(el) && !el.readOnly);
+    return fields.find(el => /ask (a question|about this video)/i.test(label(el) || el.getAttribute('placeholder'))) ||
+      (fields.length === 1 ? fields[0] : null);
+  }
+
+  const turnSelector = 'you-chat-item-view-model, [data-message-author-role="user"], [data-message-author-role="assistant"], [data-author="user"], [data-author="assistant"]';
+  const userSelector = 'yt-chat-user-turn-view-model, [data-message-author-role="user"], [data-author="user"]';
+  const items = () => [...(panel()?.querySelectorAll(turnSelector) || [])]
+    .filter(item => !item.parentElement.closest(turnSelector));
+
+  function matchingTurns(turns, question) {
+    return turns.filter(item => {
+      const user = item.matches(userSelector) ? item : item.querySelector(userSelector);
+      return user && normalize(user.innerText) === question;
+    });
+  }
+
+  function answerFor(question, prior) {
+    const turns = items();
+    const submitted = matchingTurns(turns, question)[prior];
+    if (!submitted) return null;
+    for (const item of turns.slice(turns.indexOf(submitted) + 1)) {
+      if (item.matches(userSelector) || item.querySelector(userSelector)) break;
+      const response = item.querySelector('markdown-div, [data-message-content]') || item;
+      const copy = item.querySelector('button[aria-label="Copy"], button[aria-label="Copy response"]');
+      const complete = item.matches('[data-state="complete"], [aria-busy="false"]') || visible(copy);
+      if (complete && response.innerText.trim()) return response.innerText.trim().slice(0, 24000);
+    }
+    return null;
+  }
+
+  function fault(code, message) {
+    return Object.assign(new Error(message), { code });
+  }
+
+  async function until(id, timeout, find, code, error) {
     const end = performance.now() + timeout;
     while (performance.now() < end) {
-      if (watchId() !== id) throw new Error('The video changed. Open the video and try again.');
+      if (watchId() !== id) throw fault('navigation', 'The video changed. Open the video and try again.');
       const value = find();
       if (value) return value;
       await new Promise(resolve => setTimeout(resolve, 140));
     }
-    throw new Error(error);
+    throw fault(code, error);
+  }
+
+  async function openComposer(id) {
+    if (!panel()) {
+      const button = await until(id, 1800, () => panel() || trigger(), 'unavailable',
+        'Retain could not find an Ask button for this video.');
+      if (!panel()) button.click();
+    }
+    return until(id, 4800, composer, 'composer', 'YouTube Ask opened, but Retain could not find the question box.');
+  }
+
+  async function health(id) {
+    if (!id || watchId() !== id) throw fault('navigation', 'Open a YouTube video to check Ask.');
+    if (pending) return { status: 'busy' };
+    const root = panel();
+    if (root) return { status: composer() ? 'ready' : 'composer' };
+    const available = await until(id, 2200, () => panel() || trigger(), 'unavailable', 'Retain could not find an Ask button for this video.');
+    return { status: available === panel() && !composer() ? 'composer' : 'available' };
   }
 
   async function ask({ id, prompt, review }) {
-    if (!id || watchId() !== id) throw new Error('Open this video on YouTube first.');
-    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 3500) throw new Error('Enter a shorter question for YouTube Ask.');
-    if (pending) throw new Error('YouTube Ask is already working on a Retain question.');
+    if (!id || watchId() !== id) throw fault('navigation', 'Open this video on YouTube first.');
+    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 3500) throw fault('prompt', 'Enter a shorter question for YouTube Ask.');
+    if (pending) throw fault('busy', 'YouTube Ask is already working on a Retain question.');
     pending = true;
     try {
-      if (!panel()) {
-        const trigger = [...document.querySelectorAll('ytd-watch-metadata button[aria-label="Ask"], ytd-watch-metadata button[aria-label="Ask YouTube"], ytd-watch-metadata button[aria-label="Ask about this video"]')]
-          .find(el => visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true');
-        if (!trigger) throw new Error('YouTube Ask is unavailable on this watch page.');
-        trigger.click();
-      }
-
-      const field = await until(id, 4500, () => {
-        const input = composer();
-        return visible(input) && !input.disabled && !input.readOnly ? input : null;
-      }, 'The YouTube Ask question box did not open.');
-      if (field.value.trim()) throw new Error('YouTube Ask already has a draft. Send or clear it first.');
-
+      const field = await openComposer(id);
+      if ((field.value ?? field.innerText).trim()) throw fault('draft', 'YouTube Ask already has a draft. Send or clear it first.');
       const question = normalize(prompt);
-      const prior = items().filter(item => {
-        const turn = item.querySelector('yt-chat-user-turn-view-model');
-        return turn && normalize(turn.innerText) === question;
-      }).length;
-
+      const prior = matchingTurns(items(), question).length;
       field.focus();
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, prompt);
+      if (field.isContentEditable) field.textContent = prompt;
+      else {
+        const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(prototype, 'value').set.call(field, prompt);
+      }
       field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: prompt }));
       if (!review) {
         const send = await until(id, 2800, () => {
-          const button = field.form?.querySelector('button[aria-label="Send"], button[type="submit"]');
-          return visible(button) && !button.disabled && button.getAttribute('aria-disabled') !== 'true' ? button : null;
-        }, 'The question is ready in YouTube Ask. Click Send, then read the answer there.');
+          const scope = field.form || field.closest('form, [data-ask-composer]') || panel();
+          return [...(scope?.querySelectorAll('button[aria-label="Send"], button[type="submit"], [role="button"][aria-label="Send"]') || [])].find(usable);
+        }, 'send', 'Retain filled the question but could not use Send. Send it in YouTube Ask.');
         send.click();
       }
 
-      return await until(id, review ? 100000 : 55000, () => {
-        if (!panel()) throw new Error('YouTube Ask was closed.');
-        const turns = items();
-        const matching = turns.filter(item => {
-          const turn = item.querySelector('yt-chat-user-turn-view-model');
-          return turn && normalize(turn.innerText) === question;
-        });
-        const submitted = matching[prior];
-        if (!submitted) return null;
-        for (const item of turns.slice(turns.indexOf(submitted) + 1)) {
-          if (item.querySelector('yt-chat-user-turn-view-model')) break;
-          const actions = item.querySelector('yt-response-actions-view-model button[aria-label="Copy"]');
-          const response = item.querySelector('markdown-div');
-          if (visible(actions) && response?.innerText.trim()) return response.innerText.trim().slice(0, 24000);
-        }
-        return null;
-      }, 'YouTube Ask did not return an answer in time. Check its panel.');
+      const answer = await until(id, review ? 100000 : 55000, () => {
+        if (!panel()) throw fault('closed', 'YouTube Ask was closed.');
+        return answerFor(question, prior);
+      }, 'answer', 'Retain could not read a completed answer. Check the YouTube Ask panel.');
+      return { answer };
     } finally {
       pending = false;
     }
   }
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (message.type !== 'retain-watch-ask' || sender.id !== chrome.runtime.id) return;
-    ask(message).then(answer => respond({ answer }), error => respond({ error: error.message }));
+    if (!['retain-watch-ask','retain-watch-ask-health'].includes(message.type) || sender.id !== chrome.runtime.id) return;
+    const request = message.type === 'retain-watch-ask-health' ? health(message.id) : ask(message);
+    request.then(respond, error => respond({ error: error.message, code: error.code || 'unknown' }));
     return true;
   });
 })();
