@@ -724,7 +724,7 @@ nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px
   padding: 0 12px 10px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: radial-gradient(ellipse at 48% 42%, color-mix(in srgb, #6457b2 12%, var(--surface)), var(--surface) 75%);
+  background: var(--surface);
 }
 .music-wordmark { display: block; width: 100%; height: clamp(108px, 36vw, 164px); }
 .music-spectrum-status { margin: 0; text-align: center; }
