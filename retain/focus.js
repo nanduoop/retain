@@ -86,8 +86,16 @@ html.rt-fs #retain-welcome { display: none; }
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const sendNative = (action, query) => chrome.runtime.sendMessage({ type: 'native-lesson-search', action, query });
 
+  // Only the layout change waits; the sweep itself is unchanged. The page re-renders once it has finished.
+  const SWEEP_MS = 690;
+  let holdUntil = 0, lastTransition = { at: -Infinity, enabled: null };
   function showFocusTransition(enabled) {
+    const now = performance.now();
+    if (lastTransition.enabled === enabled && now - lastTransition.at < 1200) return;
+    lastTransition = { at: now, enabled };
     if (!document.body || reducedMotion.matches) return;
+    holdUntil = now + SWEEP_MS;
+    setTimeout(() => apply(true), SWEEP_MS + 20);
     document.getElementById('retain-focus-transition')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'retain-focus-transition';
@@ -221,7 +229,6 @@ html.rt-fs #retain-welcome { display: none; }
         settings = { ...data.settings, focus_on: !data.settings?.focus_on };
         showFocusTransition(settings.focus_on);
         await chrome.storage.local.set({ settings });
-        apply();
       });
     }
     const parent = slot || document.body || root;
@@ -379,7 +386,7 @@ html.rt-fs #retain-welcome { display: none; }
 
   function apply(force = false) {
     const root = document.documentElement;
-    if (!root || !chrome.runtime.id) return;
+    if (!root || !chrome.runtime.id || performance.now() < holdUntil) return;
     const styleText = FEED_CSS + (settings.no_shorts !== false ? SHORTS_CSS : '');
     if (style.textContent !== styleText) style.textContent = styleText;
     if (!style.isConnected) root.appendChild(style);
@@ -411,7 +418,12 @@ html.rt-fs #retain-welcome { display: none; }
   chrome.storage.local.get('settings').then(r => { settings = r.settings || {}; apply(); refreshWelcome(); });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.settings) { settings = changes.settings.newValue || {}; apply(); }
+    if (changes.settings) {
+      const before = Boolean(changes.settings.oldValue?.focus_on);
+      settings = changes.settings.newValue || {};
+      if (before !== Boolean(settings.focus_on)) showFocusTransition(Boolean(settings.focus_on));
+      apply();
+    }
     const id = watchId(), w = changes['w:' + id];
     if (changes.lib || changes.plans || changes.learningProfile) refreshWelcome();
     if (changes.lib || changes.plans || changes.plan_active || changes.feedSearch || changes.feedProof || changes.learningProfile ||
