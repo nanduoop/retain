@@ -38,7 +38,7 @@ if (nativeYouTubeSearch && Q.has('search')) {
 
 const S = {
   tab: Q.has('settings') ? 'settings' : Q.has('feed') ? 'feed' : 'now',
-  settings: { provider: 'anthropic', key: '', model: 'claude-haiku-5-5', base: 'https://api.openai.com/v1', lang: 'simple English', goal: 30, auto_build: true, plain_thumbs: true, own_ai: 'chatgpt', style: '', mem_sync: false, ugly_on: true, ugly_instagram: true, ugly_facebook: true, ugly_x: true, ugly_tiktok: true, ugly_reddit: true, no_shorts: true, smart_titles: true, focus_on: false },
+  settings: { provider: 'anthropic', key: '', model: 'claude-haiku-5-5', base: 'https://api.openai.com/v1', lang: 'simple English', goal: 30, background_ai: false, auto_build: true, plain_thumbs: true, own_ai: 'chatgpt', style: '', mem_sync: false, ugly_on: true, ugly_instagram: true, ugly_facebook: true, ugly_x: true, ugly_tiktok: true, ugly_reddit: true, no_shorts: true, smart_titles: true, focus_on: false },
   tracks: ['Inbox'], lib: [], v: {}, w: {}, learningChoices: {}, days: {}, pt: {}, plans: [], planActive: null,
   tutor: { goal: '', level: 'beginner', mins: 30, form: false },
   now: null, prep: null, tx: null, quiz: null, simp: null, needPaste: false, openTerm: null, liveKey: '', autoTried: {}, mem: {}, seen: new Set(), bytes: null, confirmForget: false,
@@ -190,7 +190,7 @@ async function setNow(now, force) {
 // Build the structure without being asked, once per video, so word suggestions are ready.
 async function maybeAutoBuild() {
   const n = S.now;
-  if (!n || n.verdict === 'no' || n.kind === 'music' || S.settings.auto_build === false || !S.settings.key || S.prep || !S.v[n.id] || (n.dur || 0) < 120 || S.autoTried[n.id]) return;
+  if (!n || n.verdict === 'no' || n.kind === 'music' || S.settings.background_ai !== true || S.settings.auto_build === false || !S.settings.key || S.prep || !S.v[n.id] || (n.dur || 0) < 120 || S.autoTried[n.id]) return;
   S.autoTried[n.id] = true;
   const lk = 'lock:' + n.id, r = await get([lk, 'prep:' + n.id]);
   if (r['prep:' + n.id]) { S.prep = r['prep:' + n.id]; if (S.tab === 'now') render(); return; }
@@ -532,7 +532,7 @@ const acts = {
     await set({ plans: S.plans, plan_active: S.planActive }); render();
   },
   build: () => run('Reading the transcript and building the structure…', buildStructure),
-  nowTab: d => { S.nowTab = d.k; S.menu = false; render(); if (d.k === 'recap' && !R.failed.has(S.now?.id)) loadRecap(); },
+  nowTab: d => { S.nowTab = d.k; S.menu = false; render(); if (d.k === 'recap' && !R.failed.has(S.now?.id)) loadRecap({ cachedOnly: true }); },
   notIt: async () => {
     const id = S.now.id; delete S.v[id]; S.lib = S.lib.filter(x => x !== id);
     await chrome.storage.local.remove('v:' + id); await set({ lib: S.lib });
@@ -915,7 +915,9 @@ function viewSettings() {
     <label>Explain things in<input type="text" data-set="lang" value="${esc(s.lang)}"></label>
     <label>How I like answers (added to every AI request)<textarea data-set="style" placeholder="e.g. short, blunt, with one real-world example, no jargon">${esc(s.style)}</textarea></label>
     <label>My own AI, for the "↗" buttons that open a real tab<select data-set="own_ai">${Object.keys(OWN).map(k => `<option value="${k}"${s.own_ai === k ? ' selected' : ''}>${OWN[k][0]}</option>`).join('')}</select></label>
-    <label class="chk"><input type="checkbox" data-set="auto_build"${s.auto_build !== false ? ' checked' : ''}> Build the structure automatically for every tracked video</label>
+    <label class="chk"><input type="checkbox" data-set="background_ai"${s.background_ai === true ? ' checked' : ''}> Allow automatic AI requests</label>
+    <p class="small">When off, video detection, title cleanup, and feed checks use local rules. AI search, Tutor, and study tools still work when you use them.</p>
+    <label class="chk"><input type="checkbox" data-set="auto_build"${s.auto_build !== false ? ' checked' : ''}> Build study outlines automatically when background AI is on</label>
     <h3 style="margin-top:12px">Tracking</h3>
     <label>Daily learning goal (minutes)<input type="number" min="5" max="600" data-set="goal" value="${esc(s.goal)}"></label>
     <label class="chk"><input type="checkbox" data-set="mem_sync"${s.mem_sync ? ' checked' : ''}> Back up the word memory to my Google account (Chrome sync)</label>
@@ -925,7 +927,7 @@ function viewSettings() {
     ${[['ugly_on', 'Ugly mode on'], ['ugly_instagram', 'Instagram'], ['ugly_facebook', 'Facebook'], ['ugly_x', 'X / Twitter'], ['ugly_tiktok', 'TikTok'], ['ugly_reddit', 'Reddit']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-set="${k}"${s[k] !== false ? ' checked' : ''}> ${l}</label>`).join('')}
     <h3 style="margin-top:12px">YouTube</h3>
     <label class="chk"><input type="checkbox" data-set="no_shorts"${s.no_shorts !== false ? ' checked' : ''}> Remove Shorts everywhere (shelves, results, sidebar, channel tab)</label>
-    <label class="chk"><input type="checkbox" data-set="smart_titles"${s.smart_titles !== false ? ' checked' : ''}> Rewrite clickbait titles from what the video covers (needs the AI key; reads each video's description)</label>
+    <label class="chk"><input type="checkbox" data-set="smart_titles"${s.smart_titles !== false ? ' checked' : ''}> Clean up clickbait titles</label>
     <label class="chk"><input type="checkbox" data-set="focus_on"${s.focus_on ? ' checked' : ''}> Use my learning feed on YouTube Home and show a next lesson while I study</label>
     <label class="chk"><input type="checkbox" data-set="feed_discovery"${s.feed_discovery !== false ? ' checked' : ''}> Automatically find YouTube lessons for my top interests</label>
     <button class="btn pri" data-act="saveSettings" style="margin-top:6px">Save</button></div>
