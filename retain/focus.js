@@ -61,6 +61,7 @@ html.rt-fs #retain-welcome { display: none; }
 }
 @keyframes retain-search-sweep { to { background-position: 100% 50%; } }
 @keyframes retain-search-icon { 0%, 100% { color: #669aff; transform: scale(.96); } 52% { color: #ffbd60; transform: scale(1.12); } }
+#retain-focus-transition.is-exit :is(.rt-focus-sweep,.rt-focus-indicator) { animation-direction: reverse; }
 @keyframes retain-focus-sweep { 0% { opacity: 0; transform: translateX(-45%); } 24% { opacity: 1; } 68% { opacity: .85; } 100% { opacity: 0; transform: translateX(45%); } }
 @keyframes retain-focus-indicator { 0% { opacity: 0; transform: translate(-50%, -44%) scale(.94); } 26%, 66% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -54%) scale(.98); } }
 `;
@@ -90,6 +91,7 @@ html.rt-fs #retain-welcome { display: none; }
     document.getElementById('retain-focus-transition')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'retain-focus-transition';
+    overlay.classList.toggle('is-exit', !enabled);
     overlay.setAttribute('aria-hidden', 'true');
     const sweep = document.createElement('span');
     sweep.className = 'rt-focus-sweep';

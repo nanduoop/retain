@@ -184,6 +184,7 @@ async function setNow(now, force) {
   } else if (S.tab === 'now' && S.now && prevType !== `${S.now.kind}:${S.now.verdict}` && !S.quiz) render();
   else patchHead();
   refreshActivity();
+  syncMusicSpectrum();
   offerRecap(S.now);
 }
 // Build the structure without being asked, once per video, so word suggestions are ready.
@@ -608,9 +609,20 @@ const acts = {
   },
   delTrack: async d => { S.tracks = S.tracks.filter(t => t !== d.name); if (!S.tracks.length) S.tracks = ['Inbox']; await set({ tracks: S.tracks }); render(); },
   addLinks: () => run('Adding videos…', addLinks),
+  toggleAIKey: (_data, button) => {
+    const field = $('#aiKeyField'), input = field?.querySelector('input');
+    if (!input) return;
+    field.hidden = !field.hidden;
+    input.disabled = field.hidden;
+    button.setAttribute('aria-expanded', String(!field.hidden));
+    button.textContent = field.hidden ? 'Replace API key' : 'Cancel replacement';
+    if (field.hidden) input.value = '';
+    else input.focus();
+  },
   saveSettings: async () => {
-    const st = readSettingsForm(S.settings);
+    const st = readSettingsForm({ ...S.settings });
     await set({ settings: st });
+    S.settings = st;
     if (st.mem_sync) { try { await pullSync(); await pushSync(); } catch (e) { const m = $('#msg'); m.className = 'err'; m.textContent = 'Chrome sync failed: ' + (e.message || e); render(); return; } }
     const m = $('#msg'); m.className = 'busy'; m.textContent = 'Saved.'; render(); maybeAutoBuild();
   },
@@ -640,7 +652,11 @@ function defaultModelFor(provider, model) {
   return model;
 }
 function readSettingsForm(target = {}) {
-  for (const el of document.querySelectorAll('[data-set]')) target[el.dataset.set] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) || 30 : el.value.trim();
+  for (const el of document.querySelectorAll('[data-set]:not(:disabled)')) {
+    const key = el.dataset.set;
+    if (key === 'key' && !el.value.trim()) continue;
+    target[key] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) || 30 : el.value.trim();
+  }
   if (target.key && target.key.startsWith('LLM_') && target.provider !== 'muse') {
     target.provider = 'muse';
     const p = document.querySelector('[data-set="provider"]'); if (p) p.value = 'muse';
@@ -733,7 +749,7 @@ function viewNow() {
   const id = n.id, v = n.verdict === 'no' ? null : S.v[id], h = headNumbers();
   let out = `<div class="card"><div class="title">${esc(S.pt[id] || n.title)}</div><div class="sub">${esc(n.channel)}${n.channel ? ' · ' : ''}<span id="hLine">${h.line}</span></div>`;
   const capture = captureView(n);
-  if (n.kind === 'music') return out + `<p class="small">Listening mode · Separate from learning time and drift.</p><button class="btn" data-act="countIt">Count as a lesson</button>${capture}</div>`;
+  if (n.kind === 'music') return out + musicSpectrumView() + `<button class="btn" data-act="countIt">Count as a lesson</button>${capture}</div>`;
   if (!v) {
     if (n.verdict === 'no') return out + capture + `</div><div class="card"><h3>Not counted as learning</h3><p class="small" style="margin:0 0 8px">${esc(n.why || 'The AI judged that this video does not teach something.')}</p><p class="small muted" style="margin:0 0 8px">Time on it counts as drift, and it is not added to your library.</p><button class="btn" data-act="countIt">Count it as learning anyway</button></div>`;
     return out + `<p class="small" style="margin:9px 0 0">${n.verdict === 'checking' ? 'Checking whether this video is learning…' : 'After 10 seconds of playback Retain checks whether this video is learning, then tracks it.'}</p>${capture}</div>`;
@@ -891,7 +907,8 @@ function viewSettings() {
   const s = S.settings;
   return `<div class="card"><h3>AI</h3>
     <label>Provider<select data-set="provider"><option value="anthropic"${s.provider === 'anthropic' ? ' selected' : ''}>Anthropic (Claude)</option><option value="gemini"${s.provider === 'gemini' ? ' selected' : ''}>Google Gemini (free key from AI Studio)</option><option value="muse"${s.provider === 'muse' ? ' selected' : ''}>Meta Muse (Muse Spark, Meta Model API key)</option><option value="openai"${s.provider === 'openai' ? ' selected' : ''}>OpenAI-compatible (OpenAI, OpenRouter)</option></select></label>
-    <label>API key (stored only in this browser)<input type="password" data-set="key" value="${esc(s.key)}"></label>
+    ${s.key ? '<div class="row ai-key-status"><span class="small">API key saved</span><button class="btn" type="button" data-act="toggleAIKey" aria-expanded="false" aria-controls="aiKeyField">Replace API key</button></div>' : ''}
+    <label id="aiKeyField"${s.key ? ' hidden' : ''}>API key<input type="password" data-set="key" autocomplete="new-password"${s.key ? ' disabled' : ''}></label>
     <label>Model<input type="text" list="models" data-set="model" value="${esc(s.model)}"></label><datalist id="models"><option value="gemini-3.5-flash"><option value="gemini-3.5-flash-lite"><option value="gemini-2.5-flash"><option value="muse-spark-1.3"><option value="muse-spark-1.2"><option value="muse-spark-1.1"><option value="muse-ember-1.0"><option value="muse-wonder-1.0"><option value="claude-haiku-5-5"><option value="claude-sonnet-5-5"></datalist>
     <div class="row" style="margin-bottom:10px"><button class="btn" type="button" data-act="testAI">Test API Key</button></div>
     <label>Base URL (OpenAI-compatible only; Muse and Gemini ignore it)<input type="text" data-set="base" value="${esc(s.base)}"></label>
@@ -957,6 +974,7 @@ function render() {
     if (selection) search?.setSelectionRange(...selection);
     F.searchFocused = true;
   }
+  syncMusicSpectrum();
   refreshSearchHint();
   if (S.tab === 'feed' && minimalHome && !F.animatedOverview && $('.topic-stacks')) {
     F.animatedOverview = true;
