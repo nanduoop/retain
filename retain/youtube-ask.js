@@ -117,11 +117,13 @@
       root.classList.add(quietClass);
     };
     try {
-      const field = await openComposer(id, () => {
-        observer = new MutationObserver(quiet);
-        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'visibility'] });
-      });
-      if (observer) quiet();
+      // Also cloak Ask when it was opened before Retain started its request.
+      // openComposer() only calls beforeOpen() when it opens the panel itself.
+      observer = new MutationObserver(quiet);
+      observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'visibility'] });
+      quiet();
+      const field = await openComposer(id, quiet);
+      quiet();
       if ((field.value ?? field.innerText).trim()) throw fault('draft', 'YouTube Ask already has a draft. Send or clear it first.');
       const question = normalize(prompt);
       const prior = matchingTurns(items(), question).length;
