@@ -146,10 +146,28 @@
         observer?.disconnect();
         quietPanel?.classList.remove(quietClass);
         quietPanel = null;
-        const instruction = 'YouTube needs a manual send. Click in its question box, re-enter the prepared question if Send stays disabled, then click Send. Retain will pick up the reply.';
-        manualHint = document.createElement('p');
-        manualHint.textContent = instruction;
-        manualHint.setAttribute('role', 'status');
+        manualHint = document.createElement('div');
+        const instructions = document.createElement('p');
+        instructions.setAttribute('role', 'status');
+        instructions.textContent = 'Copy the Retain question, replace the text in YouTube’s Ask box, and click Send. The reply will appear in Retain.';
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.textContent = 'Copy Retain question';
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(prompt);
+            instructions.textContent = 'Question copied. Select all the text in the Ask box, paste the question, then click Send.';
+          } catch {
+            const questionText = document.createElement('textarea');
+            questionText.readOnly = true;
+            questionText.setAttribute('aria-label', 'Retain question');
+            questionText.value = prompt;
+            copy.replaceWith(questionText);
+            questionText.select();
+            instructions.textContent = 'Copy the selected text, replace the text in the Ask box, and click Send.';
+          }
+        });
+        manualHint.append(instructions, copy);
         (field.form || field.parentElement).before(manualHint);
         if (typeof requestId === 'string') {
           chrome.runtime.sendMessage({ type: 'retain-ask-manual-send', id, requestId }).catch(() => {});

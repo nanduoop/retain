@@ -237,7 +237,7 @@ chrome.runtime.onMessage.addListener((m, _s, send) => {
   if (m.type === 'retain-ask-manual-send' && activeAsk && activeAsk.requestId === m.requestId &&
       activeAsk.tabId === _s.tab?.id && S.now?.id === m.id &&
       rtContext.site(_s.url).id === m.id) {
-    $('#msg').textContent = 'YouTube needs a manual send. Send the prepared question in its panel and the reply will appear here.';
+    $('#msg').textContent = 'In YouTube’s Ask panel, click Copy Retain question, paste it into the question box, and click Send. The reply will appear here.';
   }
   if (m.type === 'checkpoint' && S.now && m.id === S.now.id && S.prep && S.prep.checkpoints[m.idx] && !S.quiz) {
     S.quiz = { idx: m.idx, qi: 0, c: 0, picked: null, auto: true };
