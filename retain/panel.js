@@ -234,6 +234,11 @@ chrome.storage.onChanged.addListener(ch => {
   } else patchHead();
 });
 chrome.runtime.onMessage.addListener((m, _s, send) => {
+  if (m.type === 'retain-ask-manual-send' && activeAsk && activeAsk.requestId === m.requestId &&
+      activeAsk.tabId === _s.tab?.id && S.now?.id === m.id &&
+      rtContext.site(_s.url).id === m.id) {
+    $('#msg').textContent = 'In YouTube’s Ask panel, click Copy Retain question, paste it into the question box, and click Send. The reply will appear here.';
+  }
   if (m.type === 'checkpoint' && S.now && m.id === S.now.id && S.prep && S.prep.checkpoints[m.idx] && !S.quiz) {
     S.quiz = { idx: m.idx, qi: 0, c: 0, picked: null, auto: true };
     S.tab = 'now'; render(); send({ ok: true });
@@ -444,13 +449,23 @@ function reportAskError(code) {
   return chrome.tabs.create({ url: 'https://github.com/nanduoop/retain/issues/new?' + query });
 }
 
+let activeAsk;
+
 async function askWatchVideo(n, prompt) {
   const tab = await currentPanelTab();
   if (!n?.id || !tab?.id || rtContext.site(tab.url).id !== n.id || S.now?.id !== n.id) {
     throw new Error('Open this video on YouTube first.');
   }
-  const reply = await chrome.tabs.sendMessage(tab.id, { type: 'retain-watch-ask', id: n.id, prompt }, { frameId: 0 })
-    .catch(() => ({ code: 'connection', error: 'Reload YouTube to reconnect Retain to its Ask panel.' }));
+  if (activeAsk) throw new Error('YouTube Ask is already working on a Retain question.');
+  const request = activeAsk = { requestId: crypto.randomUUID(), tabId: tab.id };
+  let reply;
+  try {
+    reply = await chrome.tabs.sendMessage(tab.id, { type: 'retain-watch-ask', id: n.id, prompt, requestId: request.requestId }, { frameId: 0 });
+  } catch {
+    reply = { code: 'connection', error: 'Reload YouTube to reconnect Retain to its Ask panel.' };
+  } finally {
+    activeAsk = null;
+  }
   if (S.now?.id !== n.id) throw new Error('The video changed. Ask again on the current video.');
   if (!reply?.answer) {
     const code = reply?.code || 'answer';

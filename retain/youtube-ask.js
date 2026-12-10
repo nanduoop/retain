@@ -103,12 +103,12 @@
     return { status: available === panel() && !composer() ? 'composer' : 'available' };
   }
 
-  async function ask({ id, prompt }) {
+  async function ask({ id, prompt, requestId }) {
     if (!id || watchId() !== id) throw fault('navigation', 'Open this video on YouTube first.');
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 3500) throw fault('prompt', 'Enter a shorter question for YouTube Ask.');
     if (pending) throw fault('busy', 'YouTube Ask is already working on a Retain question.');
     pending = true;
-    let quietPanel, observer;
+    let quietPanel, observer, manualHint;
     const quiet = () => {
       const root = panel();
       if (!root || quietPanel === root) return;
@@ -117,11 +117,13 @@
       root.classList.add(quietClass);
     };
     try {
-      const field = await openComposer(id, () => {
-        observer = new MutationObserver(quiet);
-        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'visibility'] });
-      });
-      if (observer) quiet();
+      // Also cloak Ask when it was opened before Retain started its request.
+      // openComposer() only calls beforeOpen() when it opens the panel itself.
+      observer = new MutationObserver(quiet);
+      observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'visibility'] });
+      quiet();
+      const field = await openComposer(id, quiet);
+      quiet();
       if ((field.value ?? field.innerText).trim()) throw fault('draft', 'YouTube Ask already has a draft. Send or clear it first.');
       const question = normalize(prompt);
       const prior = matchingTurns(items(), question).length;
@@ -135,19 +137,55 @@
       const send = await until(id, 2800, () => {
         const scope = field.form || field.closest('form, [data-ask-composer]') || panel();
         return [...(scope?.querySelectorAll('button[aria-label="Send"], button[type="submit"], [role="button"][aria-label="Send"]') || [])].find(usable);
-      }, 'send', 'Retain filled the question but could not use Send. Send it in YouTube Ask.');
-      send.click();
+      }, 'send', 'YouTube Ask did not enable Send.').catch(error => {
+        if (error.code !== 'send') throw error;
+        return null;
+      });
+      if (send) send.click();
+      else {
+        observer?.disconnect();
+        quietPanel?.classList.remove(quietClass);
+        quietPanel = null;
+        manualHint = document.createElement('div');
+        const instructions = document.createElement('p');
+        instructions.setAttribute('role', 'status');
+        instructions.textContent = 'Copy the Retain question, replace the text in YouTube’s Ask box, and click Send. The reply will appear in Retain.';
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.textContent = 'Copy Retain question';
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(prompt);
+            instructions.textContent = 'Question copied. Select all the text in the Ask box, paste the question, then click Send.';
+          } catch {
+            const questionText = document.createElement('textarea');
+            questionText.readOnly = true;
+            questionText.setAttribute('aria-label', 'Retain question');
+            questionText.value = prompt;
+            copy.replaceWith(questionText);
+            questionText.select();
+            instructions.textContent = 'Copy the selected text, replace the text in the Ask box, and click Send.';
+          }
+        });
+        manualHint.append(instructions, copy);
+        (field.form || field.parentElement).before(manualHint);
+        if (typeof requestId === 'string') {
+          chrome.runtime.sendMessage({ type: 'retain-ask-manual-send', id, requestId }).catch(() => {});
+        }
+      }
 
-      const answer = await until(id, 55000, () => {
+      const answer = await until(id, send ? 55000 : 100000, () => {
         if (!panel()) throw fault('closed', 'YouTube Ask was closed.');
         return answerFor(question, prior);
-      }, 'answer', 'Retain could not read a completed answer. Check the YouTube Ask panel.');
+      }, send ? 'answer' : 'send', send ? 'Retain could not read a completed answer. Check the YouTube Ask panel.'
+        : 'Retain did not receive an answer after the manual Send step.');
       if (quietPanel) {
         const close = quietPanel.querySelector('button[aria-label="Close"], [role="button"][aria-label="Close"], [data-ask-close]');
         if (usable(close)) close.click();
       }
       return { answer };
     } finally {
+      manualHint?.remove();
       observer?.disconnect();
       quietPanel?.classList.remove(quietClass);
       pending = false;
