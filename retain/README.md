@@ -40,6 +40,8 @@ The panel identifies the current kind of site from the tab URL and common page-t
 
 Settings → Provider: Anthropic, Google Gemini, Meta Muse (paste your Meta Model API key; default model `muse-spark-1.3`) or any OpenAI-compatible endpoint (OpenAI, OpenRouter).
 
+To opt in to Meta’s discounted Contributor mode, select Meta Muse, enter `muse-spark-1.3-contributor` in Model, and save. Meta may use Contributor requests and responses to train future models.
+
 ## Using your own ChatGPT / Claude / Gemini
 The "↗" buttons open your own AI in a normal tab with the question ready (copied to the clipboard, and pre-filled where the site supports it). For the structure, the button copies the prompt; paste the AI's answer back into the panel and press Import. Nothing is automated inside those sites.
 
